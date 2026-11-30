@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Woodshed</title>
 <meta name="description" content="Slow down guitar videos, loop sections, and keep notes.">
-<meta name="theme-color" content="#F3E8D2" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1F1410" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F1EBDD" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0C0E0D" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,18 +19,18 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#F3E8D2; --surface:#E8D8B8; --ink:#2B1A12; --muted:#6E5543; --accent:#9C6B12; --accent-ink:#FFF8EA; --line:#CDB894; --loop:#B5462E;
+  --bg:#F1EBDD; --surface:#E2DAC6; --ink:#0D0F0E; --muted:#4E5752; --accent:#17694A; --accent-ink:#F4F1E6; --line:#CBC2AC; --loop:#A8732A;
   color-scheme:light; box-sizing:border-box;
   padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
-    --bg:#1F1410; --surface:#2E1F18; --ink:#EFE4CF; --muted:#B39C84; --accent:#D4A73A; --accent-ink:#1F1410; --line:#4A3427; --loop:#E0745A;
+    --bg:#0C0E0D; --surface:#1A1F1C; --ink:#EDE6D3; --muted:#9AA59E; --accent:#2E9A68; --accent-ink:#06140D; --line:#2C3430; --loop:#D9A55B;
     color-scheme:dark;
   }
 }
 :root[data-theme="dark"]{
-  --bg:#1F1410; --surface:#2E1F18; --ink:#EFE4CF; --muted:#B39C84; --accent:#D4A73A; --accent-ink:#1F1410; --line:#4A3427; --loop:#E0745A;
+  --bg:#0C0E0D; --surface:#1A1F1C; --ink:#EDE6D3; --muted:#9AA59E; --accent:#2E9A68; --accent-ink:#06140D; --line:#2C3430; --loop:#D9A55B;
   color-scheme:dark;
 }
 *,*::before,*::after{box-sizing:inherit}
@@ -65,7 +65,7 @@ button:focus-visible,input:focus-visible,label:focus-visible,textarea:focus-visi
 .stage{position:relative;background:#000;border-radius:12px;overflow:hidden}
 video{display:block;width:100%;max-height:46vh;object-fit:contain;background:#000}
 video.mirror{transform:scaleX(-1)}
-.repick{padding:30px 16px;text-align:center;color:#EFE4CF}
+.repick{padding:30px 16px;text-align:center;color:#EDE6D3}
 .repick p{margin:0 0 12px}
 
 .speed{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:14px}
