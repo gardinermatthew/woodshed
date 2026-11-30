@@ -332,6 +332,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   /* ---------- Opening a clip ---------- */
   function loadSource(blob){
     if(url) URL.revokeObjectURL(url);
+    currentBlob=blob||null; if(ctx&&mode==='hq'){ setMode('off'); }
     if(blob){ url=URL.createObjectURL(blob); v.src=url; v.hidden=false; $('repick').hidden=true; }
     else { url=null; v.removeAttribute('src'); v.load(); v.hidden=true; $('repick').hidden=false; }
   }
@@ -376,14 +377,32 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   /* ---------- Volume via Web Audio (iOS ignores video.volume) ---------- */
   let ctx=null, gain=null, volPct=+(load('woodshed-vol')||100);
   try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
-  /* Pitch shifter: two crossfaded, modulated delay lines (no external library). */
-  const WIN=0.06; let shift=null, semis=0;
-  function buildShift(src,out){
+  /* ---------- Key change ----------
+     High quality: Signalsmith Stretch (MIT) fed with the clip's decoded audio, kept in sync with the video.
+     Fallback: simple delay-line shifter if the library can't load. */
+  const STRETCH_SRC='lib/SignalsmithStretch.js';
+  const WIN=0.06;
+  let semis=0, mode='off', mediaSrc=null, elemGain=null, basic=null;
+  let hq=null, hqPromise=null, hqFailed=false, hqBufferFor=null, hqSeg=null, hqLatency=0.15, lastSync=0;
+  let currentBlob=null, keyBusy=false, keyToken=0;
+
+  function ensureAudio(){
+    if(ctx){ if(ctx.state==='suspended') ctx.resume(); return true; }
+    try{
+      ctx=new (window.AudioContext||window.webkitAudioContext)();
+      mediaSrc=ctx.createMediaElementSource(v);
+      gain=ctx.createGain(); gain.gain.value=volPct/100; gain.connect(ctx.destination);
+      elemGain=ctx.createGain(); mediaSrc.connect(elemGain); elemGain.connect(gain);
+      if(semis!==0) applyKey();
+      return true;
+    }catch(e){ ctx=null; gain=null; return false; }
+  }
+
+  function buildBasic(){
     const N=48, real=new Float32Array(N), imA=new Float32Array(N), imB=new Float32Array(N);
     for(let n=1;n<N;n++){ imA[n]=2*(n%2?1:-1)/(n*Math.PI); imB[n]=-2/(n*Math.PI); }
     const curve=new Float32Array(1025); for(let i=0;i<1025;i++){ curve[i]=1-Math.abs(i/512-1); }
-    const bypass=ctx.createGain(), bus=ctx.createGain(); bypass.gain.value=1; bus.gain.value=0;
-    src.connect(bypass); bypass.connect(out); bus.connect(out);
+    const bus=ctx.createGain(); bus.gain.value=0; bus.connect(gain);
     const oscs=[], mods=[];
     [imA,imB].forEach(im=>{
       const osc=ctx.createOscillator(); osc.setPeriodicWave(ctx.createPeriodicWave(real,im,{disableNormalization:true})); osc.frequency.value=0;
@@ -393,43 +412,105 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
       const vca=ctx.createGain(); vca.gain.value=0;
       osc.connect(mod); mod.connect(delay.delayTime);
       osc.connect(shaper); shaper.connect(vca.gain);
-      src.connect(delay); delay.connect(vca); vca.connect(bus);
+      mediaSrc.connect(delay); delay.connect(vca); vca.connect(bus);
       osc.start(); oscs.push(osc); mods.push(mod);
     });
-    return {bypass,bus,oscs,mods};
+    return {bus,oscs,mods};
   }
-  function applyShift(){
-    if(!shift) return;
+  function applyBasic(){
+    if(!basic) basic=buildBasic();
+    const t=ctx.currentTime, r=Math.pow(2,semis/12), f=Math.abs(1-r)/WIN, sign=r>1?-1:1;
+    basic.oscs.forEach(o=>o.frequency.setValueAtTime(f,t));
+    basic.mods.forEach(m=>m.gain.setValueAtTime(sign*WIN/2,t));
+  }
+
+  function loadScript(src){
+    return new Promise((res,rej)=>{
+      if(window.SignalsmithStretch) return res();
+      const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=rej; document.head.appendChild(s);
+    });
+  }
+  function initHQ(){
+    if(hq) return Promise.resolve(hq);
+    if(!hqPromise) hqPromise=(async()=>{
+      await loadScript(STRETCH_SRC);
+      const node=await window.SignalsmithStretch(ctx);
+      node.connect(gain);
+      try{ const l=await node.latency(); if(l>0&&l<1) hqLatency=l; }catch(e){}
+      hq=node; return node;
+    })().catch(e=>{ hqPromise=null; throw e; });
+    return hqPromise;
+  }
+  async function loadHQBuffer(){
+    if(hqBufferFor===currentBlob) return;
+    const data=await currentBlob.arrayBuffer();
+    const buf=await new Promise((res,rej)=>ctx.decodeAudioData(data,res,rej));
+    const l=buf.getChannelData(0), r=buf.numberOfChannels>1?buf.getChannelData(1):l;
+    await hq.dropBuffers();
+    await hq.addBuffers([l.slice(),r.slice()]);
+    hqBufferFor=currentBlob;
+  }
+
+  function setMode(m){
+    mode=m; if(!ctx) return;
     const t=ctx.currentTime;
-    if(semis===0){ shift.bypass.gain.setTargetAtTime(1,t,0.02); shift.bus.gain.setTargetAtTime(0,t,0.02); return; }
-    const r=Math.pow(2,semis/12), f=Math.abs(1-r)/WIN, sign=r>1?-1:1;
-    shift.oscs.forEach(o=>o.frequency.setValueAtTime(f,t));
-    shift.mods.forEach(m=>m.gain.setValueAtTime(sign*WIN/2,t));
-    shift.bypass.gain.setTargetAtTime(0,t,0.02); shift.bus.gain.setTargetAtTime(1,t,0.02);
+    elemGain.gain.setTargetAtTime(m==='off'?1:0,t,0.015);
+    if(basic) basic.bus.gain.setTargetAtTime(m==='basic'?1:0,t,0.015);
+    if(hq&&m!=='hq'){ hq.stop(); hqSeg=null; }
   }
-  function ensureAudio(){
-    if(ctx){ if(ctx.state==='suspended') ctx.resume(); return; }
-    try{
-      ctx=new (window.AudioContext||window.webkitAudioContext)();
-      const src=ctx.createMediaElementSource(v);
-      gain=ctx.createGain(); gain.gain.value=volPct/100; gain.connect(ctx.destination);
-      try{ shift=buildShift(src,gain); }catch(e){ shift=null; src.connect(gain); }
-      applyShift();
-    }catch(e){ ctx=null; gain=null; }
+  const loopOn=()=>looping&&A!=null&&B!=null&&B>A;
+  function hqSync(){
+    if(mode!=='hq'||!hq||!ctx) return;
+    const now=ctx.currentTime, r=v.playbackRate||1;
+    const st=semis+($('pitchBtn').classList.contains('on')?0:12*Math.log2(r));
+    const lp=loopOn()?{loopStart:A,loopEnd:B}:{loopStart:0,loopEnd:0};
+    lastSync=now;
+    if(v.paused){ hq.schedule(Object.assign({active:false,output:now,semitones:st},lp)); hqSeg=null; return; }
+    const out=now+hqLatency;
+    let inp=v.currentTime+hqLatency*r;
+    if(loopOn()&&inp>=B) inp=A+((inp-A)%(B-A));
+    hqSeg={out,inp,r};
+    hq.schedule(Object.assign({active:true,output:out,input:inp,rate:r,semitones:st},lp));
   }
+  function hqDriftCheck(){
+    if(mode!=='hq'||!hqSeg||v.paused||!ctx) return;
+    const now=ctx.currentTime; if(now<hqSeg.out||now-lastSync<0.4) return;
+    let exp=hqSeg.inp+(now-hqSeg.out)*hqSeg.r;
+    if(loopOn()&&exp>=B) exp=A+((exp-A)%(B-A));
+    let d=Math.abs(exp-v.currentTime);
+    if(loopOn()) d=Math.min(d,(B-A)-d);
+    if(d>0.07) hqSync();
+  }
+
+  async function applyKey(){
+    if(!ctx) return;
+    const token=++keyToken;
+    if(semis===0){ keyBusy=false; setMode('off'); paintKey(); return; }
+    if(currentBlob&&!hqFailed){
+      try{
+        if(hqBufferFor!==currentBlob){ keyBusy=true; paintKey(); }
+        await initHQ(); await loadHQBuffer();
+        if(token!==keyToken) return;
+        keyBusy=false; setMode('hq'); hqSync(); paintKey(); return;
+      }catch(e){ hqFailed=true; keyBusy=false; if(token!==keyToken) return; }
+    }
+    setMode('basic'); applyBasic(); paintKey();
+  }
+
   function paintKey(){
     const b=$('keyOut'); b.textContent=semis>0?'+'+semis:String(semis); b.classList.toggle('shifted',semis!==0);
-    $('keyUnit').textContent=semis===0?'Original key':(Math.abs(semis)===1?'semitone':'semitones');
+    $('keyUnit').textContent=keyBusy?'Preparing…':semis===0?'Original key':(Math.abs(semis)===1?'semitone':'semitones');
   }
   function setSemis(n,silent){
     semis=Math.max(-12,Math.min(12,n)); paintKey();
     if(!silent){ ensureAudio(); saveSoon(); }
-    applyShift();
+    applyKey();
   }
-  const keyLabel=n=>n? (n>0?'+':'')+n+' st':'';
+  const keyLabel=n=>n?(n>0?'+':'')+n+' st':'';
   $('keyUp').onclick=()=>setSemis(semis+1);
   $('keyDown').onclick=()=>setSemis(semis-1);
   $('keyReset').onclick=()=>setSemis(0);
+  ['play','pause','ratechange'].forEach(ev=>v.addEventListener(ev,hqSync));
   function setVol(p){
     volPct=p; $('vol').value=p; $('volOut').textContent=p+'%';
     if(gain) gain.gain.value=p/100; else v.volume=Math.min(1,p/100);
@@ -460,6 +541,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   function tick(){
     if(v.duration){
       if(looping && A!=null && B!=null && !v.paused && v.currentTime>=B) v.currentTime=A;
+      hqDriftCheck();
       if(!dragging) seek.value=Math.round(v.currentTime/v.duration*10000);
       $('cur').textContent=fmt(v.currentTime);
     }
@@ -501,6 +583,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     const cur=editing==='A'?A:B;
     $('fineTime').textContent=cur!=null?fmt(cur):'—';
     $('saveSec').disabled=!(A!=null&&B!=null);
+    hqSync();
     saveSoon();
   }
   function setPoint(which,t,preview){
@@ -573,7 +656,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   };
 
   $('mirror').onclick=()=>{ const on=!v.classList.contains('mirror'); v.classList.toggle('mirror',on); $('mirror').classList.toggle('on',on); };
-  $('pitchBtn').onclick=()=>setPitch(!$('pitchBtn').classList.contains('on'));
+  $('pitchBtn').onclick=()=>{ setPitch(!$('pitchBtn').classList.contains('on')); hqSync(); };
 
   setVol(volPct);
   renderLibrary();
