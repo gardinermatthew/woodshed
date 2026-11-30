@@ -79,6 +79,13 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px;margin:0}
 .presets button{flex:1 0 auto;min-width:48px;padding:10px 8px;border-radius:10px;background:var(--surface);font-weight:600;font-variant-numeric:tabular-nums}
 .presets button.on{background:var(--ink);color:var(--bg)}
 
+.key{display:grid;grid-template-columns:52px 1fr 52px auto;gap:8px;align-items:center;margin-top:16px}
+.key button{height:52px;border-radius:50%;background:var(--surface);font-size:24px;font-weight:600}
+.key .key-reset{border-radius:12px;font-size:15px;padding:0 14px}
+.key-read{display:flex;flex-direction:column;align-items:center;line-height:1.1}
+.key-read b{font:700 34px/1 "Barlow Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums}
+.key-read b.shifted{color:var(--accent)}
+.key-read span{color:var(--muted);font-size:13px}
 .scrub{position:relative;padding-top:22px;margin-top:6px}
 .marks{position:absolute;left:0;right:0;top:0;height:54px;pointer-events:none}
 .band{position:absolute;top:34px;height:8px;background:var(--loop);opacity:.35;border-radius:4px}
@@ -174,6 +181,12 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     </div>
     <input type="range" id="rate" min="25" max="125" step="5" value="100" aria-label="Playback speed">
     <div class="presets" id="presets"></div>
+    <div class="key">
+      <button id="keyDown" aria-label="Down one semitone">♭</button>
+      <div class="key-read"><b id="keyOut">0</b><span id="keyUnit">Original key</span></div>
+      <button id="keyUp" aria-label="Up one semitone">♯</button>
+      <button id="keyReset" class="key-reset">Reset</button>
+    </div>
 
     <div class="scrub">
       <div class="marks" id="marks">
@@ -220,7 +233,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
       <button id="saveSec" disabled>Save loop</button>
     </div>
     <ul class="sections" id="sections"></ul>
-    <p class="hint" id="secHint">Set an A/B loop, then save it here with its speed.</p>
+    <p class="hint" id="secHint">Set an A/B loop, then save it here with its speed and key.</p>
 
     <h2>Notes</h2>
     <textarea id="notes" placeholder="Tuning, capo, fingering, where you left off…"></textarea>
@@ -319,6 +332,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   /* ---------- Opening a clip ---------- */
   function loadSource(blob){
     if(url) URL.revokeObjectURL(url);
+    currentBlob=blob||null; if(ctx&&mode==='hq'){ setMode('off'); }
     if(blob){ url=URL.createObjectURL(blob); v.src=url; v.hidden=false; $('repick').hidden=true; }
     else { url=null; v.removeAttribute('src'); v.load(); v.hidden=true; $('repick').hidden=false; }
   }
@@ -326,7 +340,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     current=m; current.opened=Date.now();
     A=m.A; B=m.B; looping=(A!=null&&B!=null); activeSec=null; editing='A';
     $('title').value=m.title; $('notes').value=m.notes||''; $('secName').value='';
-    setRate(m.rate||100,true);
+    setRate(m.rate||100,true); setSemis(m.semis||0,true);
     loadSource(blob);
     renderSections(); paintLoop();
     $('library').hidden=true; $('player').hidden=false; window.scrollTo(0,0);
@@ -335,11 +349,11 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   function saveSoon(){
     if(!current) return;
     clearTimeout(saveTimer);
-    saveTimer=setTimeout(()=>{ current.A=A; current.B=B; current.rate=+rate.value; putClip(current); },400);
+    saveTimer=setTimeout(()=>{ current.A=A; current.B=B; current.rate=+rate.value; current.semis=semis; putClip(current); },400);
   }
   $('back').onclick=async()=>{
     v.pause(); clearTimeout(saveTimer);
-    if(current){ current.A=A; current.B=B; current.rate=+rate.value; await putClip(current); }
+    if(current){ current.A=A; current.B=B; current.rate=+rate.value; current.semis=semis; await putClip(current); }
     current=null; loadSource(null); $('repick').hidden=true;
     $('player').hidden=true; $('library').hidden=false; renderLibrary();
   };
@@ -363,16 +377,148 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   /* ---------- Volume via Web Audio (iOS ignores video.volume) ---------- */
   let ctx=null, gain=null, volPct=+(load('woodshed-vol')||100);
   try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
+  /* ---------- Key change ----------
+     High quality: Signalsmith Stretch (MIT) fed with the clip's decoded audio, kept in sync with the video.
+     Fallback: simple delay-line shifter if the library can't load. */
+  const STRETCH_SRC='lib/SignalsmithStretch.js';
+  const WIN=0.06;
+  let semis=0, mode='off', mediaSrc=null, elemGain=null, basic=null;
+  let hq=null, hqPromise=null, hqFailed=false, hqBufferFor=null, hqSeg=null, hqLatency=0.15, lastSync=0;
+  let currentBlob=null, keyBusy=false, keyToken=0;
+
   function ensureAudio(){
     if(ctx){ if(ctx.state==='suspended') ctx.resume(); return true; }
     try{
       ctx=new (window.AudioContext||window.webkitAudioContext)();
-      const src=ctx.createMediaElementSource(v);
-      gain=ctx.createGain(); gain.gain.value=volPct/100;
-      src.connect(gain); gain.connect(ctx.destination);
+      mediaSrc=ctx.createMediaElementSource(v);
+      gain=ctx.createGain(); gain.gain.value=volPct/100; gain.connect(ctx.destination);
+      elemGain=ctx.createGain(); mediaSrc.connect(elemGain); elemGain.connect(gain);
+      if(semis!==0) applyKey();
       return true;
     }catch(e){ ctx=null; gain=null; return false; }
   }
+
+  function buildBasic(){
+    const N=48, real=new Float32Array(N), imA=new Float32Array(N), imB=new Float32Array(N);
+    for(let n=1;n<N;n++){ imA[n]=2*(n%2?1:-1)/(n*Math.PI); imB[n]=-2/(n*Math.PI); }
+    const curve=new Float32Array(1025); for(let i=0;i<1025;i++){ curve[i]=1-Math.abs(i/512-1); }
+    const bus=ctx.createGain(); bus.gain.value=0; bus.connect(gain);
+    const oscs=[], mods=[];
+    [imA,imB].forEach(im=>{
+      const osc=ctx.createOscillator(); osc.setPeriodicWave(ctx.createPeriodicWave(real,im,{disableNormalization:true})); osc.frequency.value=0;
+      const delay=ctx.createDelay(1); delay.delayTime.value=WIN/2;
+      const mod=ctx.createGain(); mod.gain.value=0;
+      const shaper=ctx.createWaveShaper(); shaper.curve=curve;
+      const vca=ctx.createGain(); vca.gain.value=0;
+      osc.connect(mod); mod.connect(delay.delayTime);
+      osc.connect(shaper); shaper.connect(vca.gain);
+      mediaSrc.connect(delay); delay.connect(vca); vca.connect(bus);
+      osc.start(); oscs.push(osc); mods.push(mod);
+    });
+    return {bus,oscs,mods};
+  }
+  function applyBasic(){
+    if(!basic) basic=buildBasic();
+    const t=ctx.currentTime, r=Math.pow(2,semis/12), f=Math.abs(1-r)/WIN, sign=r>1?-1:1;
+    basic.oscs.forEach(o=>o.frequency.setValueAtTime(f,t));
+    basic.mods.forEach(m=>m.gain.setValueAtTime(sign*WIN/2,t));
+  }
+
+  function loadScript(src){
+    return new Promise((res,rej)=>{
+      if(window.SignalsmithStretch) return res();
+      const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=rej; document.head.appendChild(s);
+    });
+  }
+  function initHQ(){
+    if(hq) return Promise.resolve(hq);
+    if(!hqPromise) hqPromise=(async()=>{
+      await loadScript(STRETCH_SRC);
+      const node=await window.SignalsmithStretch(ctx);
+      node.connect(gain);
+      try{ const l=await node.latency(); if(l>0&&l<1) hqLatency=l; }catch(e){}
+      hq=node; return node;
+    })().catch(e=>{ hqPromise=null; throw e; });
+    return hqPromise;
+  }
+  async function loadHQBuffer(){
+    if(hqBufferFor===currentBlob) return;
+    const data=await currentBlob.arrayBuffer();
+    const buf=await new Promise((res,rej)=>ctx.decodeAudioData(data,res,rej));
+    const l=buf.getChannelData(0), r=buf.numberOfChannels>1?buf.getChannelData(1):l;
+    await hq.dropBuffers();
+    await hq.addBuffers([l.slice(),r.slice()]);
+    hqBufferFor=currentBlob;
+  }
+
+  function setMode(m){
+    mode=m; if(!ctx) return;
+    const t=ctx.currentTime;
+    elemGain.gain.setTargetAtTime(m==='off'?1:0,t,0.015);
+    if(basic) basic.bus.gain.setTargetAtTime(m==='basic'?1:0,t,0.015);
+    if(hq&&m!=='hq'){ hq.stop(); hqSeg=null; v.playbackRate=userRate(); }
+  }
+  const loopOn=()=>looping&&A!=null&&B!=null&&B>A;
+  function hqSync(){
+    if(mode!=='hq'||!hq||!ctx) return;
+    const now=ctx.currentTime, r=userRate();
+    const st=semis+($('pitchBtn').classList.contains('on')?0:12*Math.log2(r));
+    const lp=loopOn()?{loopStart:A,loopEnd:B}:{loopStart:0,loopEnd:0};
+    lastSync=now;
+    if(v.paused){ hq.schedule(Object.assign({active:false,output:now,semitones:st},lp)); hqSeg=null; return; }
+    const out=now+hqLatency;
+    let inp=v.currentTime+hqLatency*r;
+    if(loopOn()&&inp>=B) inp=A+((inp-A)%(B-A));
+    hqSeg={out,inp,r};
+    hq.schedule(Object.assign({active:true,output:out,input:inp,rate:r,semitones:st},lp));
+  }
+  /* Audio is the master clock while shifted: the video follows it with tiny speed nudges,
+     so the audio is never interrupted to re-sync. */
+  let internalSeek=false;
+  const userRate=()=>(+rate.value)/100;
+  function hqDriftCheck(){
+    if(mode!=='hq'||!hqSeg||v.paused||!ctx) return;
+    const dev=(ctx.outputLatency||ctx.baseLatency||0);
+    const now=ctx.currentTime-dev; if(now<hqSeg.out) return;
+    let pos=hqSeg.inp+(now-hqSeg.out)*hqSeg.r;
+    if(loopOn()&&pos>=B) pos=A+((pos-A)%(B-A));
+    const diff=pos-v.currentTime;
+    if(Math.abs(diff)>0.25){ internalSeek=true; v.currentTime=pos; v.playbackRate=hqSeg.r; return; }
+    const nudge=Math.abs(diff)<0.015?0:Math.max(-0.06,Math.min(0.06,diff*0.8));
+    const target=hqSeg.r*(1+nudge);
+    if(Math.abs(v.playbackRate-target)>0.002) v.playbackRate=target;
+  }
+
+  async function applyKey(){
+    if(!ctx) return;
+    const token=++keyToken;
+    if(semis===0){ keyBusy=false; setMode('off'); paintKey(); return; }
+    if(currentBlob&&!hqFailed){
+      try{
+        if(hqBufferFor!==currentBlob){ keyBusy=true; paintKey(); }
+        await initHQ(); await loadHQBuffer();
+        if(token!==keyToken) return;
+        keyBusy=false; setMode('hq'); hqSync(); paintKey(); return;
+      }catch(e){ hqFailed=true; keyBusy=false; if(token!==keyToken) return; }
+    }
+    setMode('basic'); applyBasic(); paintKey();
+  }
+
+  function paintKey(){
+    const b=$('keyOut'); b.textContent=semis>0?'+'+semis:String(semis); b.classList.toggle('shifted',semis!==0);
+    $('keyUnit').textContent=keyBusy?'Preparing…':semis===0?'Original key':(Math.abs(semis)===1?'semitone':'semitones')+(mode==='basic'?' (basic)':'');
+  }
+  function setSemis(n,silent){
+    semis=Math.max(-12,Math.min(12,n)); paintKey();
+    if(!silent){ ensureAudio(); saveSoon(); }
+    applyKey();
+  }
+  const keyLabel=n=>n?(n>0?'+':'')+n+' st':'';
+  $('keyUp').onclick=()=>setSemis(semis+1);
+  $('keyDown').onclick=()=>setSemis(semis-1);
+  $('keyReset').onclick=()=>setSemis(0);
+  ['play','pause'].forEach(ev=>v.addEventListener(ev,hqSync));
+  v.addEventListener('seeking',()=>{ if(internalSeek){ internalSeek=false; return; } hqSync(); });
   function setVol(p){
     volPct=p; $('vol').value=p; $('volOut').textContent=p+'%';
     if(gain) gain.gain.value=p/100; else v.volume=Math.min(1,p/100);
@@ -383,7 +529,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   function setPitch(on){ v.preservesPitch=on; v.webkitPreservesPitch=on; $('pitchBtn').classList.toggle('on',on); }
   function setRate(p,silent){
     p=Math.max(25,Math.min(125,Math.round(p)));
-    rate.value=p; v.playbackRate=p/100; v.defaultPlaybackRate=p/100;
+    rate.value=p; v.playbackRate=p/100; v.defaultPlaybackRate=p/100; hqSync();
     $('readout').innerHTML=p+'<small>%</small>';
     [...$('presets').children].forEach(b=>b.classList.toggle('on',+b.dataset.p===p));
     if(!silent) saveSoon();
@@ -402,7 +548,8 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 
   function tick(){
     if(v.duration){
-      if(looping && A!=null && B!=null && !v.paused && v.currentTime>=B)v.currentTime=A;
+      if(looping && A!=null && B!=null && !v.paused && v.currentTime>=B){ internalSeek=(mode==='hq'); v.currentTime=A; }
+      hqDriftCheck();
       if(!dragging) seek.value=Math.round(v.currentTime/v.duration*10000);
       $('cur').textContent=fmt(v.currentTime);
     }
@@ -444,6 +591,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     const cur=editing==='A'?A:B;
     $('fineTime').textContent=cur!=null?fmt(cur):'—';
     $('saveSec').disabled=!(A!=null&&B!=null);
+    hqSync();
     saveSoon();
   }
   function setPoint(which,t,preview){
@@ -491,9 +639,9 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     $('secHint').hidden=secs.length>0;
     secs.forEach((s,i)=>{
       const li=document.createElement('li');
-      li.innerHTML=`<button class="sec-load${activeSec===i?' on':''}"><b>${esc(s.name)}</b><span>${fmt(s.A)} to ${fmt(s.B)}, ${s.rate}%</span></button><button class="remove">Remove</button>`;
+      li.innerHTML=`<button class="sec-load${activeSec===i?' on':''}"><b>${esc(s.name)}</b><span>${fmt(s.A)} to ${fmt(s.B)}, ${s.rate}%${s.semis?', '+keyLabel(s.semis):''}</span></button><button class="remove">Remove</button>`;
       li.querySelector('.sec-load').onclick=()=>{
-        A=s.A; B=s.B; looping=true; activeSec=i; editing='A'; setRate(s.rate);
+        A=s.A; B=s.B; looping=true; activeSec=i; editing='A'; setRate(s.rate); setSemis(s.semis||0);
         v.currentTime=A; recenterFine(); renderSections(); paintLoop();
       };
       const rm=li.querySelector('.remove');
@@ -509,14 +657,14 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     if(!current||A==null||B==null) return;
     current.sections=current.sections||[];
     const name=$('secName').value.trim()||('Section '+(current.sections.length+1));
-    current.sections.push({name,A,B,rate:+rate.value});
+    current.sections.push({name,A,B,rate:+rate.value,semis});
     current.sections.sort((x,y)=>x.A-y.A);
     activeSec=current.sections.findIndex(s=>s.name===name&&s.A===A);
     $('secName').value=''; putClip(current); renderSections();
   };
 
   $('mirror').onclick=()=>{ const on=!v.classList.contains('mirror'); v.classList.toggle('mirror',on); $('mirror').classList.toggle('on',on); };
-  $('pitchBtn').onclick=()=>setPitch(!$('pitchBtn').classList.contains('on'));
+  $('pitchBtn').onclick=()=>{ setPitch(!$('pitchBtn').classList.contains('on')); hqSync(); };
 
   setVol(volPct);
   renderLibrary();

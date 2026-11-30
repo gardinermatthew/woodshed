@@ -1,6 +1,6 @@
 // Bump VERSION whenever you change index.html so phones pick up the update.
-const VERSION = 'woodshed-v9';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png'];
+const VERSION = 'woodshed-v10';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './lib/SignalsmithStretch.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
