@@ -42,9 +42,10 @@ button:disabled{opacity:.4;cursor:default}
 button:focus-visible,input:focus-visible,label:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* Library */
-.lib-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:18px 0 6px}
+#library{text-align:center}
+.lib-head{display:flex;align-items:flex-end;justify-content:center;gap:12px;margin:18px 0 6px}
 .lib-head h1{font:700 52px/0.9 "Barlow Condensed","Arial Narrow",sans-serif;margin:0;letter-spacing:-0.5px}
-.intro{color:var(--muted);margin:0 0 16px;max-width:36ch}
+.intro{color:var(--muted);margin:0 auto 16px;max-width:36ch}
 .pick{display:flex;align-items:center;justify-content:center;background:var(--accent);color:var(--accent-ink);font-weight:600;padding:16px 22px;border-radius:14px;font-size:18px;cursor:pointer}
 .pick input,.hidden-input{display:none}
 .clips{list-style:none;margin:18px 0 0;padding:0;display:flex;flex-direction:column}
@@ -78,6 +79,13 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px;margin:0}
 .presets button{flex:1 0 auto;min-width:48px;padding:10px 8px;border-radius:10px;background:var(--surface);font-weight:600;font-variant-numeric:tabular-nums}
 .presets button.on{background:var(--ink);color:var(--bg)}
 
+.key{display:grid;grid-template-columns:52px 1fr 52px auto;gap:8px;align-items:center;margin-top:16px}
+.key button{height:52px;border-radius:50%;background:var(--surface);font-size:24px;font-weight:600}
+.key .key-reset{border-radius:12px;font-size:15px;padding:0 14px}
+.key-read{display:flex;flex-direction:column;align-items:center;line-height:1.1}
+.key-read b{font:700 34px/1 "Barlow Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums}
+.key-read b.shifted{color:var(--accent)}
+.key-read span{color:var(--muted);font-size:13px}
 .scrub{position:relative;padding-top:22px;margin-top:6px}
 .marks{position:absolute;left:0;right:0;top:0;height:54px;pointer-events:none}
 .band{position:absolute;top:34px;height:8px;background:var(--loop);opacity:.35;border-radius:4px}
@@ -124,6 +132,11 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 .extras button{padding:10px 14px;border-radius:999px;background:transparent;box-shadow:inset 0 0 0 1px var(--line);font-size:15px}
 .extras button.on{background:var(--ink);color:var(--bg);box-shadow:none}
 .note{color:var(--muted);font-size:13px;margin:12px 0 0}
+.support{margin-top:32px;padding-top:18px;border-top:1px solid var(--line)}
+.support h2{margin-top:0}
+.support p{color:var(--muted);margin:0 auto 12px;max-width:36ch}
+.support-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.venmo{display:inline-flex;align-items:center;justify-content:center;background:var(--accent);color:var(--accent-ink);font-weight:600;padding:12px 18px;border-radius:12px;text-decoration:none}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -132,10 +145,17 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   <!-- Library -->
   <section id="library">
     <div class="lib-head"><h1>Woodshed</h1></div>
-    <p class="intro">Your practice clips, with their loops, speeds and notes. Videos stay on this phone.</p>
+    <p class="intro">Upload clips you want to learn! Create loops, slow them down, change the key.</p>
     <label class="pick">Add a video<input type="file" accept="video/*" id="addFile"></label>
     <ul class="clips" id="clips"></ul>
     <p class="note" id="libNote" hidden></p>
+    <section class="support">
+      <h2>Support</h2>
+      <p>Free to use. If it helps you learn a lick, you can send a tip.</p>
+      <div class="support-row">
+        <a class="venmo" href="https://venmo.com/u/MattAGardiner" target="_blank" rel="noopener">Tip on Venmo</a>
+      </div>
+    </section>
   </section>
 
   <!-- Player -->
@@ -161,6 +181,12 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     </div>
     <input type="range" id="rate" min="25" max="125" step="5" value="100" aria-label="Playback speed">
     <div class="presets" id="presets"></div>
+    <div class="key">
+      <button id="keyDown" aria-label="Down one semitone">♭</button>
+      <div class="key-read"><b id="keyOut">0</b><span id="keyUnit">Original key</span></div>
+      <button id="keyUp" aria-label="Up one semitone">♯</button>
+      <button id="keyReset" class="key-reset">Reset</button>
+    </div>
 
     <div class="scrub">
       <div class="marks" id="marks">
@@ -207,7 +233,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
       <button id="saveSec" disabled>Save loop</button>
     </div>
     <ul class="sections" id="sections"></ul>
-    <p class="hint" id="secHint">Set an A/B loop, then save it here with its speed.</p>
+    <p class="hint" id="secHint">Set an A/B loop, then save it here with its speed and key.</p>
 
     <h2>Notes</h2>
     <textarea id="notes" placeholder="Tuning, capo, fingering, where you left off…"></textarea>
@@ -313,7 +339,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     current=m; current.opened=Date.now();
     A=m.A; B=m.B; looping=(A!=null&&B!=null); activeSec=null; editing='A';
     $('title').value=m.title; $('notes').value=m.notes||''; $('secName').value='';
-    setRate(m.rate||100,true);
+    setRate(m.rate||100,true); setSemis(m.semis||0,true);
     loadSource(blob);
     renderSections(); paintLoop();
     $('library').hidden=true; $('player').hidden=false; window.scrollTo(0,0);
@@ -322,11 +348,11 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   function saveSoon(){
     if(!current) return;
     clearTimeout(saveTimer);
-    saveTimer=setTimeout(()=>{ current.A=A; current.B=B; current.rate=+rate.value; putClip(current); },400);
+    saveTimer=setTimeout(()=>{ current.A=A; current.B=B; current.rate=+rate.value; current.semis=semis; putClip(current); },400);
   }
   $('back').onclick=async()=>{
     v.pause(); clearTimeout(saveTimer);
-    if(current){ current.A=A; current.B=B; current.rate=+rate.value; await putClip(current); }
+    if(current){ current.A=A; current.B=B; current.rate=+rate.value; current.semis=semis; await putClip(current); }
     current=null; loadSource(null); $('repick').hidden=true;
     $('player').hidden=true; $('library').hidden=false; renderLibrary();
   };
@@ -350,15 +376,60 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   /* ---------- Volume via Web Audio (iOS ignores video.volume) ---------- */
   let ctx=null, gain=null, volPct=+(load('woodshed-vol')||100);
   try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
+  /* Pitch shifter: two crossfaded, modulated delay lines (no external library). */
+  const WIN=0.06; let shift=null, semis=0;
+  function buildShift(src,out){
+    const N=48, real=new Float32Array(N), imA=new Float32Array(N), imB=new Float32Array(N);
+    for(let n=1;n<N;n++){ imA[n]=2*(n%2?1:-1)/(n*Math.PI); imB[n]=-2/(n*Math.PI); }
+    const curve=new Float32Array(1025); for(let i=0;i<1025;i++){ curve[i]=1-Math.abs(i/512-1); }
+    const bypass=ctx.createGain(), bus=ctx.createGain(); bypass.gain.value=1; bus.gain.value=0;
+    src.connect(bypass); bypass.connect(out); bus.connect(out);
+    const oscs=[], mods=[];
+    [imA,imB].forEach(im=>{
+      const osc=ctx.createOscillator(); osc.setPeriodicWave(ctx.createPeriodicWave(real,im,{disableNormalization:true})); osc.frequency.value=0;
+      const delay=ctx.createDelay(1); delay.delayTime.value=WIN/2;
+      const mod=ctx.createGain(); mod.gain.value=0;
+      const shaper=ctx.createWaveShaper(); shaper.curve=curve;
+      const vca=ctx.createGain(); vca.gain.value=0;
+      osc.connect(mod); mod.connect(delay.delayTime);
+      osc.connect(shaper); shaper.connect(vca.gain);
+      src.connect(delay); delay.connect(vca); vca.connect(bus);
+      osc.start(); oscs.push(osc); mods.push(mod);
+    });
+    return {bypass,bus,oscs,mods};
+  }
+  function applyShift(){
+    if(!shift) return;
+    const t=ctx.currentTime;
+    if(semis===0){ shift.bypass.gain.setTargetAtTime(1,t,0.02); shift.bus.gain.setTargetAtTime(0,t,0.02); return; }
+    const r=Math.pow(2,semis/12), f=Math.abs(1-r)/WIN, sign=r>1?-1:1;
+    shift.oscs.forEach(o=>o.frequency.setValueAtTime(f,t));
+    shift.mods.forEach(m=>m.gain.setValueAtTime(sign*WIN/2,t));
+    shift.bypass.gain.setTargetAtTime(0,t,0.02); shift.bus.gain.setTargetAtTime(1,t,0.02);
+  }
   function ensureAudio(){
     if(ctx){ if(ctx.state==='suspended') ctx.resume(); return; }
     try{
       ctx=new (window.AudioContext||window.webkitAudioContext)();
       const src=ctx.createMediaElementSource(v);
-      gain=ctx.createGain(); gain.gain.value=volPct/100;
-      src.connect(gain); gain.connect(ctx.destination);
+      gain=ctx.createGain(); gain.gain.value=volPct/100; gain.connect(ctx.destination);
+      try{ shift=buildShift(src,gain); }catch(e){ shift=null; src.connect(gain); }
+      applyShift();
     }catch(e){ ctx=null; gain=null; }
   }
+  function paintKey(){
+    const b=$('keyOut'); b.textContent=semis>0?'+'+semis:String(semis); b.classList.toggle('shifted',semis!==0);
+    $('keyUnit').textContent=semis===0?'Original key':(Math.abs(semis)===1?'semitone':'semitones');
+  }
+  function setSemis(n,silent){
+    semis=Math.max(-12,Math.min(12,n)); paintKey();
+    if(!silent){ ensureAudio(); saveSoon(); }
+    applyShift();
+  }
+  const keyLabel=n=>n? (n>0?'+':'')+n+' st':'';
+  $('keyUp').onclick=()=>setSemis(semis+1);
+  $('keyDown').onclick=()=>setSemis(semis-1);
+  $('keyReset').onclick=()=>setSemis(0);
   function setVol(p){
     volPct=p; $('vol').value=p; $('volOut').textContent=p+'%';
     if(gain) gain.gain.value=p/100; else v.volume=Math.min(1,p/100);
@@ -477,9 +548,9 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     $('secHint').hidden=secs.length>0;
     secs.forEach((s,i)=>{
       const li=document.createElement('li');
-      li.innerHTML=`<button class="sec-load${activeSec===i?' on':''}"><b>${esc(s.name)}</b><span>${fmt(s.A)} to ${fmt(s.B)}, ${s.rate}%</span></button><button class="remove">Remove</button>`;
+      li.innerHTML=`<button class="sec-load${activeSec===i?' on':''}"><b>${esc(s.name)}</b><span>${fmt(s.A)} to ${fmt(s.B)}, ${s.rate}%${s.semis?', '+keyLabel(s.semis):''}</span></button><button class="remove">Remove</button>`;
       li.querySelector('.sec-load').onclick=()=>{
-        A=s.A; B=s.B; looping=true; activeSec=i; editing='A'; setRate(s.rate);
+        A=s.A; B=s.B; looping=true; activeSec=i; editing='A'; setRate(s.rate); setSemis(s.semis||0);
         v.currentTime=A; recenterFine(); renderSections(); paintLoop();
       };
       const rm=li.querySelector('.remove');
@@ -495,7 +566,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     if(!current||A==null||B==null) return;
     current.sections=current.sections||[];
     const name=$('secName').value.trim()||('Section '+(current.sections.length+1));
-    current.sections.push({name,A,B,rate:+rate.value});
+    current.sections.push({name,A,B,rate:+rate.value,semis});
     current.sections.sort((x,y)=>x.A-y.A);
     activeSec=current.sections.findIndex(s=>s.name===name&&s.A===A);
     $('secName').value=''; putClip(current); renderSections();
