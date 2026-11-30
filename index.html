@@ -456,12 +456,12 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     const t=ctx.currentTime;
     elemGain.gain.setTargetAtTime(m==='off'?1:0,t,0.015);
     if(basic) basic.bus.gain.setTargetAtTime(m==='basic'?1:0,t,0.015);
-    if(hq&&m!=='hq'){ hq.stop(); hqSeg=null; }
+    if(hq&&m!=='hq'){ hq.stop(); hqSeg=null; v.playbackRate=userRate(); }
   }
   const loopOn=()=>looping&&A!=null&&B!=null&&B>A;
   function hqSync(){
     if(mode!=='hq'||!hq||!ctx) return;
-    const now=ctx.currentTime, r=v.playbackRate||1;
+    const now=ctx.currentTime, r=userRate();
     const st=semis+($('pitchBtn').classList.contains('on')?0:12*Math.log2(r));
     const lp=loopOn()?{loopStart:A,loopEnd:B}:{loopStart:0,loopEnd:0};
     lastSync=now;
@@ -472,14 +472,21 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     hqSeg={out,inp,r};
     hq.schedule(Object.assign({active:true,output:out,input:inp,rate:r,semitones:st},lp));
   }
+  /* Audio is the master clock while shifted: the video follows it with tiny speed nudges,
+     so the audio is never interrupted to re-sync. */
+  let internalSeek=false;
+  const userRate=()=>(+rate.value)/100;
   function hqDriftCheck(){
     if(mode!=='hq'||!hqSeg||v.paused||!ctx) return;
-    const now=ctx.currentTime; if(now<hqSeg.out||now-lastSync<0.4) return;
-    let exp=hqSeg.inp+(now-hqSeg.out)*hqSeg.r;
-    if(loopOn()&&exp>=B) exp=A+((exp-A)%(B-A));
-    let d=Math.abs(exp-v.currentTime);
-    if(loopOn()) d=Math.min(d,(B-A)-d);
-    if(d>0.07) hqSync();
+    const dev=(ctx.outputLatency||ctx.baseLatency||0);
+    const now=ctx.currentTime-dev; if(now<hqSeg.out) return;
+    let pos=hqSeg.inp+(now-hqSeg.out)*hqSeg.r;
+    if(loopOn()&&pos>=B) pos=A+((pos-A)%(B-A));
+    const diff=pos-v.currentTime;
+    if(Math.abs(diff)>0.25){ internalSeek=true; v.currentTime=pos; v.playbackRate=hqSeg.r; return; }
+    const nudge=Math.abs(diff)<0.015?0:Math.max(-0.06,Math.min(0.06,diff*0.8));
+    const target=hqSeg.r*(1+nudge);
+    if(Math.abs(v.playbackRate-target)>0.002) v.playbackRate=target;
   }
 
   async function applyKey(){
@@ -499,7 +506,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 
   function paintKey(){
     const b=$('keyOut'); b.textContent=semis>0?'+'+semis:String(semis); b.classList.toggle('shifted',semis!==0);
-    $('keyUnit').textContent=keyBusy?'Preparing…':semis===0?'Original key':(Math.abs(semis)===1?'semitone':'semitones');
+    $('keyUnit').textContent=keyBusy?'Preparing…':semis===0?'Original key':(Math.abs(semis)===1?'semitone':'semitones')+(mode==='basic'?' (basic)':'');
   }
   function setSemis(n,silent){
     semis=Math.max(-12,Math.min(12,n)); paintKey();
@@ -510,7 +517,8 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   $('keyUp').onclick=()=>setSemis(semis+1);
   $('keyDown').onclick=()=>setSemis(semis-1);
   $('keyReset').onclick=()=>setSemis(0);
-  ['play','pause','ratechange'].forEach(ev=>v.addEventListener(ev,hqSync));
+  ['play','pause'].forEach(ev=>v.addEventListener(ev,hqSync));
+  v.addEventListener('seeking',()=>{ if(internalSeek){ internalSeek=false; return; } hqSync(); });
   function setVol(p){
     volPct=p; $('vol').value=p; $('volOut').textContent=p+'%';
     if(gain) gain.gain.value=p/100; else v.volume=Math.min(1,p/100);
@@ -521,7 +529,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   function setPitch(on){ v.preservesPitch=on; v.webkitPreservesPitch=on; $('pitchBtn').classList.toggle('on',on); }
   function setRate(p,silent){
     p=Math.max(25,Math.min(125,Math.round(p)));
-    rate.value=p; v.playbackRate=p/100; v.defaultPlaybackRate=p/100;
+    rate.value=p; v.playbackRate=p/100; v.defaultPlaybackRate=p/100; hqSync();
     $('readout').innerHTML=p+'<small>%</small>';
     [...$('presets').children].forEach(b=>b.classList.toggle('on',+b.dataset.p===p));
     if(!silent) saveSoon();
@@ -540,7 +548,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 
   function tick(){
     if(v.duration){
-      if(looping && A!=null && B!=null && !v.paused && v.currentTime>=B) v.currentTime=A;
+      if(looping && A!=null && B!=null && !v.paused && v.currentTime>=B){ internalSeek=(mode==='hq'); v.currentTime=A; }
       hqDriftCheck();
       if(!dragging) seek.value=Math.round(v.currentTime/v.duration*10000);
       $('cur').textContent=fmt(v.currentTime);
