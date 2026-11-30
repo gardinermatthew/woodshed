@@ -18,5 +18,3 @@ Edit `index.html`, then change `VERSION` in `sw.js` (e.g. `woodshed-v2`) so phon
 - Clips saved in the browser version and the home-screen version are separate; add clips from whichever one you'll use.
 - All paths are relative, so it works under any repo name or a custom domain.
 
-## Credits
-Key change uses [Signalsmith Stretch](https://signalsmith-audio.co.uk/code/stretch/) by Geraint Luff (MIT license), in `lib/`.
