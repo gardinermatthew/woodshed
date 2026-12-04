@@ -477,7 +477,8 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   let internalSeek=false;
   const userRate=()=>(+rate.value)/100;
   function hqDriftCheck(){
-    if(mode!=='hq'||!hqSeg||v.paused||!ctx) return;
+    if(mode!=='hq'||!hqSeg||v.paused||v.seeking||dragging||!ctx) return;
+    if(ctx.currentTime-lastSync<0.6) return;
     const dev=(ctx.outputLatency||ctx.baseLatency||0);
     const now=ctx.currentTime-dev; if(now<hqSeg.out) return;
     let pos=hqSeg.inp+(now-hqSeg.out)*hqSeg.r;
@@ -518,7 +519,11 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   $('keyDown').onclick=()=>setSemis(semis-1);
   $('keyReset').onclick=()=>setSemis(0);
   ['play','pause'].forEach(ev=>v.addEventListener(ev,hqSync));
-  v.addEventListener('seeking',()=>{ if(internalSeek){ internalSeek=false; return; } hqSync(); });
+  v.addEventListener('seeking',()=>{
+    if(internalSeek||mode!=='hq'||!hq||!ctx) return;
+    hq.schedule({active:false,output:ctx.currentTime}); hqSeg=null;
+  });
+  v.addEventListener('seeked',()=>{ if(internalSeek){ internalSeek=false; return; } if(!v.seeking) hqSync(); });
   function setVol(p){
     volPct=p; $('vol').value=p; $('volOut').textContent=p+'%';
     if(gain) gain.gain.value=p/100; else v.volume=Math.min(1,p/100);
@@ -557,15 +562,44 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   }
   requestAnimationFrame(tick);
 
-  seek.addEventListener('input',()=>{ dragging=true; if(v.duration) v.currentTime=seek.value/10000*v.duration; });
-  seek.addEventListener('change',()=>{ dragging=false; });
+  /* Seeks are coalesced: a new seek waits for the previous one to finish,
+     so dragging never piles up dozens of half-finished seeks. */
+  let pendingSeek=null, wasPlaying=false, releaseTimer=null;
+  function seekTo(t){
+    t=clamp(t);
+    if(v.seeking){ pendingSeek=t; return; }
+    v.currentTime=t;
+  }
+  v.addEventListener('seeked',()=>{
+    if(pendingSeek!=null){ const t=pendingSeek; pendingSeek=null; v.currentTime=t; return; }
+    if(!dragging&&wasPlaying){ wasPlaying=false; v.play(); }
+  });
+  function scrubStart(){
+    if(dragging) return;
+    dragging=true; wasPlaying=!v.paused; if(wasPlaying) v.pause();
+  }
+  function scrubEnd(){
+    if(!dragging) return;
+    clearTimeout(releaseTimer);
+    releaseTimer=setTimeout(()=>{
+      dragging=false;
+      if(v.duration) seekTo(seek.value/10000*v.duration);
+      if(!v.seeking&&pendingSeek==null&&wasPlaying){ wasPlaying=false; v.play(); }
+    },0);
+  }
+  seek.addEventListener('pointerdown',scrubStart);
+  seek.addEventListener('touchstart',scrubStart,{passive:true});
+  seek.addEventListener('input',()=>{ scrubStart(); if(v.duration){ const t=seek.value/10000*v.duration; seekTo(t); $('cur').textContent=fmt(t); } });
+  seek.addEventListener('change',scrubEnd);
+  seek.addEventListener('pointerup',scrubEnd);
+  seek.addEventListener('touchend',scrubEnd);
 
   $('play').onclick=()=>{
     if(!v.src) return; ensureAudio();
     if(v.paused){ if(looping&&A!=null&&B!=null&&(v.currentTime<A||v.currentTime>=B)) v.currentTime=A; v.play(); }
     else v.pause();
   };
-  const jump=d=>()=>{ v.currentTime=clamp(v.currentTime+d); };
+  const jump=d=>()=>{ seekTo(v.currentTime+d); };
   $('back5').onclick=jump(-5); $('back1').onclick=jump(-1); $('fwd1').onclick=jump(1); $('fwd5').onclick=jump(5);
   $('slower').onclick=()=>setRate(+rate.value-5);
   $('faster').onclick=()=>setRate(+rate.value+5);
@@ -598,7 +632,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     t=clamp(t);
     if(which==='A'){ if(B!=null) t=Math.min(t,B-0.05); A=Math.max(0,t); }
     else { if(A!=null) t=Math.max(t,A+0.05); B=t; }
-    if(preview){ v.pause(); v.currentTime=which==='A'?A:B; }
+    if(preview){ v.pause(); seekTo(which==='A'?A:B); }
     activeSec=null; renderSections(); paintLoop();
   }
   function recenterFine(){ const cur=editing==='A'?A:B; if(cur!=null){ fineCenter=cur; $('fineSlider').value=0; } }
