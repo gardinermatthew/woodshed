@@ -229,14 +229,14 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 #s-info p{margin:6px 0 0}
 .formula{font:700 22px "Barlow Condensed",sans-serif;letter-spacing:.5px}
 .formula .c{color:var(--loop)}
-.neck{user-select:none;-webkit-user-select:none;margin-top:12px}
-.fr{display:grid;grid-template-columns:26px repeat(6,minmax(0,1fr));height:38px}
-.fr.head{height:22px}
-.fr.head div{font:600 13px "Barlow Condensed",sans-serif;color:var(--muted);text-align:center}
-.fr .n{font:600 13px "Barlow Condensed",sans-serif;color:var(--muted);display:grid;place-items:center;opacity:.6}
-.fr .n.in{opacity:1;color:var(--ink)}
-.cell{position:relative;display:grid;place-items:center;border-bottom:2px solid var(--line);background:linear-gradient(var(--muted),var(--muted)) center/1.5px 100% no-repeat}
-.fr.open .cell{border-bottom:5px solid var(--ink)}
+.neck{user-select:none;-webkit-user-select:none;margin-top:12px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:6px}
+.nk{display:grid;min-width:min-content}
+.nk .sn{font:600 13px "Barlow Condensed",sans-serif;color:var(--muted);display:grid;place-items:center;height:36px;position:sticky;left:0;z-index:2;background:var(--bg)}
+.nk .fn{font:600 13px "Barlow Condensed",sans-serif;color:var(--muted);opacity:.6;text-align:center;padding-top:4px}
+.nk .fn.in{opacity:1;color:var(--ink)}
+.cell{position:relative;height:36px;display:grid;place-items:center;border-right:2px solid var(--line);background:linear-gradient(var(--muted),var(--muted)) center/100% 1.2px no-repeat}
+.cell.s0{background-size:100% 2.8px}.cell.s1{background-size:100% 2.4px}.cell.s2{background-size:100% 2px}.cell.s3{background-size:100% 1.7px}.cell.s4{background-size:100% 1.4px}
+.cell.open{border-right:5px solid var(--ink)}
 .cell.tap{cursor:pointer}
 .dot{position:relative;z-index:1;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:700 13px/1 "Barlow Condensed",sans-serif;background:var(--bg);color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink);transition:transform .1s}
 .dot.root{background:var(--accent);color:var(--accent-ink);box-shadow:none}
@@ -1451,15 +1451,20 @@ $('m-vol').oninput=e=>{T.mVol=+e.target.value;saveT();if(clickBus)clickBus.gain.
 /* ---------- Fretboard drawing ---------- */
 const INLAY=[3,5,7,9,12,15,17,19];
 function neck(el,from,to,marks,onTap,tapAll){
-  let h='<div class="fr head"><div></div>'+['E','A','D','G','B','E'].map(x=>`<div>${x}</div>`).join('')+'</div>';
-  for(let f=from;f<=to;f++){
-    h+=`<div class="fr${f===0?' open':''}"><div class="n${INLAY.includes(f)?' in':''}">${f||''}</div>`;
-    for(let s=0;s<6;s++){const m=marks[s+','+f];
-      h+=`<div class="cell${tapAll||m?' tap':''}" data-s="${s}" data-f="${f}">${m?`<span class="dot ${m.c||''}">${esc(m.l==null?'':m.l)}</span>`:''}</div>`}
-    h+='</div>';
+  // horizontal: high E on top (like tab), frets left to right, fret numbers underneath
+  let h=`<div class="nk" style="grid-template-columns:22px repeat(${to-from+1},minmax(38px,1fr))">`;
+  for(let s=5;s>=0;s--){
+    h+=`<div class="sn">${['E','A','D','G','B','e'][s]}</div>`;
+    for(let f=from;f<=to;f++){const m=marks[s+','+f];
+      h+=`<div class="cell s${s}${f===0?' open':''}${tapAll||m?' tap':''}" data-s="${s}" data-f="${f}">${m?`<span class="dot ${m.c||''}">${esc(m.l==null?'':m.l)}</span>`:''}</div>`}
   }
-  el.innerHTML=h;
+  h+='<div></div>';for(let f=from;f<=to;f++)h+=`<div class="fn${INLAY.includes(f)?' in':''}">${f}</div>`;
+  el.innerHTML=h+'</div>';
   el.onclick=e=>{const c=e.target.closest('.cell');if(c&&onTap)onTap(+c.dataset.s,+c.dataset.f,c)};
+}
+function neckShow(el,s,f){ // scroll a narrow screen so fret f is in view, without moving the page
+  const c=el.querySelector(`.cell[data-s="${s}"][data-f="${f}"]`);if(!c)return;
+  el.scrollLeft=Math.max(0,c.offsetLeft-el.clientWidth/2+c.offsetWidth/2);
 }
 const dotAt=(el,s,f)=>el.querySelector(`.cell[data-s="${s}"][data-f="${f}"] .dot`);
 
@@ -1576,6 +1581,7 @@ function drawFretQ(){
   if(T.fMode==='name'){p.textContent='What note is this?';$('f-sub').textContent=`${STR[q.s]} string, fret ${q.f}`;marks[q.s+','+q.f]={l:'?',c:'q'}}
   else{p.textContent=`Find ${q.name} on the ${STR[q.s]} string`;$('f-sub').innerHTML='&nbsp;'}
   neck($('f-neck'),0,T.fRange,marks,fretTap,T.fMode==='find');
+  if(T.fMode==='name')neckShow($('f-neck'),q.s,q.f);else $('f-neck').scrollLeft=0;
 }
 function fretResult(ok,msg){
   F.done=true;F.t++;if(ok){F.c++;F.streak++}else F.streak=0;
