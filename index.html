@@ -137,7 +137,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 .support p{color:var(--muted);margin:0 auto 12px;max-width:36ch}
 .support-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 .venmo{display:inline-flex;align-items:center;justify-content:center;background:var(--accent);color:var(--accent-ink);font-weight:600;padding:12px 18px;border-radius:12px;text-decoration:none}
-/* App nav: Practice | Ear training */
+/* App nav: Workout | Clips | Ear | Tools */
 .appnav{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--surface);border-radius:12px;padding:4px;margin:4px 0 6px}
 .appnav button{min-height:44px;border-radius:9px;background:transparent;color:var(--muted);font:600 18px/1 "Barlow Condensed","Arial Narrow",sans-serif}
 .appnav button[aria-selected="true"]{background:var(--ink);color:var(--bg)}
@@ -145,8 +145,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 /* Ear training, scoped under #ear */
 #ear header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:18px 0 14px}
 #ear h1{margin:0;white-space:nowrap;font:700 44px/0.9 "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:-0.5px}
-#ear h1 span{color:var(--accent)}
-#ear .score{text-align:right;font:500 18px "Barlow Condensed",sans-serif;color:var(--muted);white-space:normal}
+#ear .score{text-align:right;font:500 18px "Barlow Condensed",sans-serif;color:var(--muted);white-space:nowrap}
 #ear .score b{color:var(--ink);font-weight:600}
 #ear .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--surface);border-radius:12px;padding:4px;gap:4px}
 #ear .tabs button{min-height:44px;border-radius:9px;background:transparent;font:600 19px "Barlow Condensed",sans-serif;color:var(--muted)}
@@ -194,7 +193,6 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 /* Shared view parts */
 .vhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:18px 0 14px}
 .vhead h1{margin:0;font:700 44px/0.9 "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:-0.5px}
-.vhead h1 span{color:var(--accent)}
 .muted{color:var(--muted)}
 .card{background:var(--surface);border-radius:14px;padding:14px;margin-top:12px}
 .card h3{margin:0 0 6px;font:700 22px/1.1 "Barlow Condensed",sans-serif}
@@ -305,7 +303,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   <!-- App nav -->
   <nav class="appnav" id="appnav" role="tablist" aria-label="Sections">
     <button role="tab" data-view="workout" aria-selected="false">Workout</button>
-    <button role="tab" data-view="practice" aria-selected="true">Practice</button>
+    <button role="tab" data-view="practice" aria-selected="true">Clips</button>
     <button role="tab" data-view="ear" aria-selected="false">Ear</button>
     <button role="tab" data-view="tools" aria-selected="false">Tools</button>
   </nav>
@@ -317,7 +315,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 
   <!-- Library -->
   <section id="library">
-    <header class="vhead"><h1>Prac<span>tice</span></h1></header>
+    <header class="vhead"><h1>Clips</h1></header>
     <p class="intro">Upload clips of licks you want to learn! Create loops, slow them down, transcribe.</p>
     <label class="pick">Add a video<input type="file" accept="video/*" id="addFile"></label>
     <ul class="clips" id="clips"></ul>
@@ -334,7 +332,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   <!-- Ear training -->
   <section id="ear" hidden>
     <header>
-      <h1>Ear <span>Training</span></h1>
+      <h1>Ear Training</h1>
       <div class="score"><b id="ear-sc">0/0</b> · streak <b id="ear-st">0</b></div>
     </header>
     <div class="tabs" role="tablist">
@@ -368,7 +366,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 
   <!-- Workout -->
   <section id="workout" hidden>
-    <header class="vhead"><h1>Work<span>out</span></h1><span class="muted" id="w-date"></span></header>
+    <header class="vhead"><h1>Workout</h1><span class="muted" id="w-date"></span></header>
     <div class="card" id="w-run" hidden>
       <div class="muted" id="w-rstep"></div>
       <h3 id="w-rtitle"></h3>
@@ -411,7 +409,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 
   <!-- Tools -->
   <section id="tools" hidden>
-    <header class="vhead"><h1>To<span>ols</span></h1></header>
+    <header class="vhead"><h1>Tools</h1></header>
     <div class="subtabs" id="t-tabs" role="tablist"></div>
     <div class="selrow keybar" id="t-keybar">
       <select class="sel" id="t-key" aria-label="Key"></select>

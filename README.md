@@ -3,7 +3,7 @@
 Your guitar training app, in four tabs:
 
 - **Workout**: a daily routine of timed blocks (warm-up, scale of the day, fretboard notes, playing over changes, ear training, learning a lick). Each block opens the right tool with the right settings. Today's key, scale and progression rotate daily. Build your own routines; progress (streak, minutes, warm-up top tempo) is logged on the device.
-- **Practice**: slow down guitar videos, loop sections, and keep practice notes. Videos stay on your device.
+- **Clips**: slow down guitar videos, loop sections, and keep practice notes. Videos stay on your device.
 - **Ear**: intervals, chord qualities, and scale degrees played on recorded acoustic guitar.
 - **Tools**: drone, metronome with speed trainer, scales and modes on a fretboard, backing progressions (Changes), fretboard note trainer, and a tuner.
 
@@ -17,7 +17,7 @@ Your guitar training app, in four tabs:
 Open the link in **Safari** → Share → **Add to Home Screen**. It opens full screen with its own icon.
 
 ## Updating
-Edit `index.html`, then change `VERSION` in `sw.js` (e.g. `woodshed-v15`) so phones fetch the new version. Close and reopen the app to pick it up.
+Edit `index.html`, then change `VERSION` in `sw.js` (e.g. `woodshed-v16`) so phones fetch the new version. Close and reopen the app to pick it up.
 
 ## Notes
 - Clips saved in the browser version and the home-screen version are separate; add clips from whichever one you'll use.
