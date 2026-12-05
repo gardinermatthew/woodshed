@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="manifest" href="manifest.webmanifest">
+<script>try{var t=localStorage.getItem("woodshed-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
@@ -42,7 +43,6 @@ button:disabled{opacity:.4;cursor:default}
 button:focus-visible,input:focus-visible,label:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* Library */
-#library .support{text-align:center}
 .lib-head{display:flex;align-items:flex-end;justify-content:center;gap:12px;margin:18px 0 6px}
 .lib-head h1{font:700 52px/0.9 "Barlow Condensed","Arial Narrow",sans-serif;margin:0;letter-spacing:-0.5px}
 .intro{color:var(--muted);margin:0 0 16px}
@@ -138,7 +138,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 .support-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 .venmo{display:inline-flex;align-items:center;justify-content:center;background:var(--accent);color:var(--accent-ink);font-weight:600;padding:12px 18px;border-radius:12px;text-decoration:none}
 /* App nav: Workout | Clips | Ear | Tools */
-.appnav{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--surface);border-radius:12px;padding:4px;margin:4px 0 6px}
+.appnav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 46px;gap:4px;background:var(--surface);border-radius:12px;padding:4px;margin:4px 0 6px}
 .appnav button{min-height:44px;border-radius:9px;background:transparent;color:var(--muted);font:600 18px/1 "Barlow Condensed","Arial Narrow",sans-serif}
 .appnav button[aria-selected="true"]{background:var(--ink);color:var(--bg)}
 
@@ -237,6 +237,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 .cell{position:relative;height:36px;display:grid;place-items:center;border-right:2px solid var(--line);background:linear-gradient(var(--muted),var(--muted)) center/100% 1.2px no-repeat}
 .cell.s0{background-size:100% 2.8px}.cell.s1{background-size:100% 2.4px}.cell.s2{background-size:100% 2px}.cell.s3{background-size:100% 1.7px}.cell.s4{background-size:100% 1.4px}
 .cell.open{border-right:5px solid var(--ink)}
+.cell.inl::before{content:"";position:absolute;left:50%;bottom:-6px;width:11px;height:11px;margin-left:-5.5px;border-radius:50%;background:var(--muted);opacity:.45;z-index:0}
 .cell.tap{cursor:pointer}
 .dot{position:relative;z-index:1;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:700 13px/1 "Barlow Condensed",sans-serif;background:var(--bg);color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink);transition:transform .1s}
 .dot.root{background:var(--accent);color:var(--accent-ink);box-shadow:none}
@@ -295,6 +296,13 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 .edc span{min-width:44px;text-align:center;font:600 18px "Barlow Condensed",sans-serif}
 .edc .sp{flex:1}
 .inp{font:inherit;color:var(--ink);background:var(--bg);border:0;border-radius:8px;padding:10px;width:100%}
+.appnav .gear svg{width:22px;height:22px;fill:currentColor;display:block;margin:auto}
+.filebtn{display:inline-flex;align-items:center;cursor:pointer}
+.abt{display:flex;gap:14px;align-items:center}
+.abt img{border-radius:14px;display:block}
+#settings .card a:not(.venmo){color:var(--accent)}
+#settings p{line-height:1.45}
+.btn2.confirm{background:var(--loop);color:#fff}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -306,6 +314,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     <button role="tab" data-view="practice" aria-selected="true">Clips</button>
     <button role="tab" data-view="ear" aria-selected="false">Ear</button>
     <button role="tab" data-view="tools" aria-selected="false">Tools</button>
+    <button role="tab" data-view="settings" aria-selected="false" aria-label="Settings" class="gear"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.47.47 0 0 0-.47.41l-.36 2.54a7.3 7.3 0 0 0-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54a7 7 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg></button>
   </nav>
   <div class="wbar" id="wbar" hidden>
     <button class="wt" id="wb-t" aria-label="Open workout"></button>
@@ -320,13 +329,6 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
     <label class="pick">Add a video<input type="file" accept="video/*" id="addFile"></label>
     <ul class="clips" id="clips"></ul>
     <p class="note" id="libNote" hidden></p>
-    <section class="support">
-      <h2>Support</h2>
-      <p>Free to use. If it helps you learn a lick, you can send a tip.</p>
-      <div class="support-row">
-        <a class="venmo" href="https://venmo.com/u/MattAGardiner" target="_blank" rel="noopener">Tip on Venmo</a>
-      </div>
-    </section>
   </section>
 
   <!-- Ear training -->
@@ -491,6 +493,42 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
       <div class="center" style="margin-top:14px"><button class="stompbtn" id="u-go" aria-label="Start tuner"></button></div>
       <div class="lbl">Reference tones</div><div class="presets" id="u-ref"></div>
       <p class="hint">Uses the microphone. On iPhone, allow microphone access when asked. The tuner stops when you leave this screen.</p>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="settings" hidden>
+    <header class="vhead"><h1>Settings</h1></header>
+    <div class="card">
+      <h3>Appearance</h3>
+      <div class="lbl" style="margin-top:0">Theme</div>
+      <div class="presets" id="st-theme"></div>
+    </div>
+    <div class="card">
+      <h3>Your data</h3>
+      <p class="muted" id="st-store" style="margin:0 0 12px">Everything is stored on this device.</p>
+      <div class="btnrow" style="justify-content:flex-start">
+        <button class="btn2" id="st-export">Export backup</button>
+        <label class="btn2 filebtn">Import backup<input type="file" accept="application/json,.json" id="st-import" class="hidden-input"></label>
+      </div>
+      <p class="hint" id="st-msg">A backup holds your settings, routines, workout log, ear-training stats, and each clip’s loops, sections and notes. Videos aren’t included: after an import, open a clip and choose its video again. Use it to move between Safari and the home-screen app, or to a new phone.</p>
+      <div class="lbl">Reset</div>
+      <div class="btnrow" style="justify-content:flex-start">
+        <button class="btn2" data-reset="log">Workout log</button>
+        <button class="btn2" data-reset="ear">Ear training stats</button>
+        <button class="btn2" data-reset="routines">Routines</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="abt"><img src="icons/icon-192.png" alt="" width="60" height="60"><div><h3 style="margin:0">Woodshed</h3><div class="muted" id="st-ver">Guitar training</div></div></div>
+      <p>Guitar workouts, clip practice, ear training and practice tools. Your videos and progress stay on this device.</p>
+      <p class="muted">Key change uses <a href="https://signalsmith-audio.co.uk/code/stretch/" target="_blank" rel="noopener">Signalsmith Stretch</a> by Geraint Luff (MIT license). Guitar samples from <a href="https://github.com/nbrosowsky/tonejs-instruments" target="_blank" rel="noopener">tonejs-instruments</a> by Nicholaus Brosowsky (CC BY 3.0).</p>
+      <p class="muted" style="margin-bottom:0">After an update, close the app completely and reopen it to get the new version.</p>
+    </div>
+    <div class="card">
+      <h3>Support</h3>
+      <p class="muted" style="margin-top:0">Free to use. If it helps you learn a lick, you can send a tip.</p>
+      <a class="venmo" href="https://venmo.com/u/MattAGardiner" target="_blank" rel="noopener">Tip on Venmo</a>
     </div>
   </section>
 
@@ -1037,14 +1075,14 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
   $('pitchBtn').onclick=()=>{ setPitch(!$('pitchBtn').classList.contains('on')); hqSync(); };
 
   /* ---------- App nav ---------- */
-  const VIEWS=['workout','practice','ear','tools'];
+  const VIEWS=['workout','practice','ear','tools','settings'];
   let curView='practice';
   function showView(view){
     if(!VIEWS.includes(view)) view='workout';
     if(current&&view!=='practice') $('back').onclick(); // leaving an open clip: save and close it
     curView=view;
     $('library').hidden=view!=='practice'||!!current; $('ear').hidden=view!=='ear';
-    $('workout').hidden=view!=='workout'; $('tools').hidden=view!=='tools';
+    $('workout').hidden=view!=='workout'; $('tools').hidden=view!=='tools'; $('settings').hidden=view!=='settings';
     $('appnav').hidden=view==='practice'&&!!current;
     document.querySelectorAll('#appnav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.view===view));
     store('woodshed-view',view); window.scrollTo(0,0);
@@ -1456,7 +1494,8 @@ function neck(el,from,to,marks,onTap,tapAll){
   for(let s=5;s>=0;s--){
     h+=`<div class="sn">${['E','A','D','G','B','e'][s]}</div>`;
     for(let f=from;f<=to;f++){const m=marks[s+','+f];
-      h+=`<div class="cell s${s}${f===0?' open':''}${tapAll||m?' tap':''}" data-s="${s}" data-f="${f}">${m?`<span class="dot ${m.c||''}">${esc(m.l==null?'':m.l)}</span>`:''}</div>`}
+      const inl=([3,5,7,9,15].includes(f)&&s===3)||(f===12&&(s===4||s===1));
+      h+=`<div class="cell s${s}${f===0?' open':''}${inl?' inl':''}${tapAll||m?' tap':''}" data-s="${s}" data-f="${f}">${m?`<span class="dot ${m.c||''}">${esc(m.l==null?'':m.l)}</span>`:''}</div>`}
   }
   h+='<div></div>';for(let f=from;f<=to;f++)h+=`<div class="fn${INLAY.includes(f)?' in':''}">${f}</div>`;
   el.innerHTML=h+'</div>';
@@ -1842,6 +1881,73 @@ saveR();
 syncKeybar();
 showTool(T.tab);
 renderW();paintBar();
+})();
+</script>
+<script>
+/* ---------- Settings ---------- */
+(function(){
+const $=id=>document.getElementById(id);
+const THEMES=[['auto','Match phone'],['light','Light'],['dark','Dark']];
+function getTheme(){try{return localStorage.getItem('woodshed-theme')||'auto'}catch(e){return 'auto'}}
+function drawTheme(){
+  const cur=getTheme();
+  $('st-theme').innerHTML=THEMES.map(([v,l])=>`<button data-v="${v}" class="${v===cur?'on':''}">${l}</button>`).join('');
+}
+$('st-theme').onclick=e=>{const b=e.target.closest('button');if(!b)return;const v=b.dataset.v;
+  try{localStorage.setItem('woodshed-theme',v)}catch(err){}
+  if(v==='auto')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',v);
+  drawTheme()};
+
+/* clip metadata lives in IndexedDB */
+function db(){return new Promise(res=>{try{const r=indexedDB.open('woodshed',1);
+  r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('clips'))d.createObjectStore('clips',{keyPath:'id'});if(!d.objectStoreNames.contains('videos'))d.createObjectStore('videos')};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}})}
+async function allClips(){const d=await db();if(!d)return [];return new Promise(res=>{const q=d.transaction('clips').objectStore('clips').getAll();q.onsuccess=()=>res(q.result||[]);q.onerror=()=>res([])})}
+async function putClips(list){const d=await db();if(!d)return;return new Promise(res=>{const t=d.transaction('clips','readwrite'),s=t.objectStore('clips');list.forEach(c=>s.put(c));t.oncomplete=res;t.onerror=res})}
+const OK_KEY=k=>/^(woodshed-|earshed\.)/.test(k)&&k!=='woodshed-run';
+
+async function drawStore(){
+  const clips=await allClips();let txt=`${clips.length} clip${clips.length===1?'':'s'} saved.`;
+  try{if(navigator.storage&&navigator.storage.estimate){const e=await navigator.storage.estimate();txt+=` Using about ${Math.max(1,Math.round((e.usage||0)/1048576))} MB on this device.`}}catch(e){}
+  $('st-store').textContent=txt;
+  try{const ks=await caches.keys();const v=ks.map(k=>(k.match(/^woodshed-v(\d+)$/)||[])[1]).filter(Boolean).sort((a,b)=>b-a)[0];if(v)$('st-ver').textContent='Version '+v}catch(e){}
+}
+$('st-export').onclick=async()=>{
+  const ls={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(OK_KEY(k))ls[k]=localStorage.getItem(k)}}catch(e){}
+  const data={app:'woodshed',v:1,exported:new Date().toISOString(),ls,clips:await allClips()};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='woodshed-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+  $('st-msg').textContent='Backup saved. Keep it somewhere you can reach from the other device, like Files or iCloud Drive.';
+};
+const num=(x,d)=>typeof x==='number'&&isFinite(x)?x:d;
+const str=(x,d,n)=>typeof x==='string'?x.slice(0,n||200):d;
+function cleanClip(c){
+  if(!c||typeof c.id!=='string'||!/^[a-z0-9]{3,40}$/i.test(c.id))return null;
+  return {id:c.id,title:str(c.title,'Clip',200),created:num(c.created,Date.now()),opened:num(c.opened,Date.now()),duration:num(c.duration,0),
+    thumb:typeof c.thumb==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(c.thumb)&&c.thumb.length<200000?c.thumb:null,
+    rate:num(c.rate,100),semis:num(c.semis,0),A:c.A==null?null:num(c.A,null),B:c.B==null?null:num(c.B,null),
+    sections:Array.isArray(c.sections)?c.sections.slice(0,200).map(s=>({name:str(s&&s.name,'Section',200),A:num(s&&s.A,0),B:num(s&&s.B,0),rate:num(s&&s.rate,100),semis:num(s&&s.semis,0)})):[],
+    notes:str(c.notes,'',20000),noVideo:false};
+}
+$('st-import').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  let data;try{data=JSON.parse(await f.text())}catch(err){data=null}
+  if(!data||data.app!=='woodshed'||typeof data.ls!=='object'){$('st-msg').textContent='That file isn’t a Woodshed backup.';return}
+  try{Object.keys(data.ls).forEach(k=>{if(OK_KEY(k)&&typeof data.ls[k]==='string')localStorage.setItem(k,data.ls[k])})}catch(err){}
+  const clips=(Array.isArray(data.clips)?data.clips:[]).map(cleanClip).filter(Boolean);
+  await putClips(clips);
+  $('st-msg').textContent=`Imported ${clips.length} clip${clips.length===1?'':'s'} and your settings. Reloading…`;
+  setTimeout(()=>location.reload(),1200);
+};
+const RESETS={log:['woodshed-log'],ear:['earshed.stats'],routines:['woodshed-workout']};
+document.querySelectorAll('[data-reset]').forEach(b=>{const label=b.textContent;b.onclick=()=>{
+  if(!b.classList.contains('confirm')){b.classList.add('confirm');b.textContent='Tap again to reset';setTimeout(()=>{b.classList.remove('confirm');b.textContent=label},3000);return}
+  try{RESETS[b.dataset.reset].forEach(k=>localStorage.removeItem(k));if(b.dataset.reset==='routines')localStorage.removeItem('woodshed-run')}catch(e){}
+  location.reload()}});
+document.addEventListener('woodshed:view',e=>{if(e.detail==='settings'){drawTheme();drawStore()}});
+drawTheme();
+if(window.Woodshed&&window.Woodshed.view()==='settings')drawStore();
 })();
 </script>
 </body>
