@@ -1,7 +1,7 @@
 {
   "name": "Woodshed",
   "short_name": "Woodshed",
-  "description": "Slow down guitar videos, loop sections, and keep notes.",
+  "description": "Guitar workouts, video practice, ear training, and practice tools.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
