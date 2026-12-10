@@ -67,6 +67,11 @@ button:focus-visible,input:focus-visible,label:focus-visible,textarea:focus-visi
 video{display:block;width:100%;max-height:46vh;object-fit:contain;background:#000}
 video.mirror{transform:scaleX(-1)}
 .repick{padding:30px 16px;text-align:center;color:#EDE6D3}
+.vtap{position:absolute;inset:0;background:transparent;display:grid;place-items:center;cursor:pointer}
+.vtap-i{width:72px;height:72px;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center;transition:opacity .2s}
+.vtap-i svg{width:36px;height:36px;fill:#fff;margin-left:4px}
+.vtap.playing .vtap-i{opacity:0}
+.vtap:focus-visible .vtap-i{opacity:1;outline:2px solid #fff}
 .repick p{margin:0 0 12px}
 
 .speed{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:14px}
@@ -612,34 +617,11 @@ body.sheet-open{overflow:hidden}
     </div>
     <div class="stage">
       <video id="v" playsinline preload="auto"></video>
+      <button class="vtap" id="vtap" aria-label="Play" hidden><span class="vtap-i"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="vtapIco" d="M8 5v14l11-7z"/></svg></span></button>
       <div class="repick" id="repick" hidden>
         <p>This video isn’t stored on the phone anymore. Choose it again from Photos; your loops and notes are kept.</p>
         <label class="pick">Choose the video<input type="file" accept="video/*" id="repickFile"></label>
       </div>
-    </div>
-
-    <div class="speed">
-      <div class="readout" id="readout">100<small>%</small></div>
-      <div class="nudge">
-        <button id="slower" aria-label="Slower by 5 percent">−</button>
-        <button id="faster" aria-label="Faster by 5 percent">+</button>
-      </div>
-    </div>
-    <input type="range" id="rate" min="25" max="125" step="5" value="100" aria-label="Playback speed">
-    <div class="presets" id="presets"></div>
-    <div class="key">
-      <button id="keyDown" aria-label="Down one semitone">♭</button>
-      <div class="key-read"><b id="keyOut">0</b><span id="keyUnit">Original key</span></div>
-      <button id="keyUp" aria-label="Up one semitone">♯</button>
-      <button id="keyReset" class="key-reset">Reset</button>
-    </div>
-    <div class="an" id="an" hidden>
-      <div class="an-info">
-        <div class="an-key" id="an-key"></div>
-        <div class="an-notes" id="an-notes"></div>
-        <div class="an-acts" id="an-acts" hidden><button class="an-link" id="an-scale">Show scale</button><button class="an-link" id="an-redo">Re-analyze</button></div>
-      </div>
-      <div class="an-now" aria-live="polite"><button class="cnow" id="cnow" aria-label="Show fingerings for the current chord">–</button><span id="cnext"></span></div>
     </div>
 
     <div class="scrub">
@@ -680,6 +662,30 @@ body.sheet-open{overflow:hidden}
         <button data-d="0.02">+0.02s</button>
         <button data-d="0.1">+0.1s</button>
       </div>
+    </div>
+
+    <div class="speed">
+      <div class="readout" id="readout">100<small>%</small></div>
+      <div class="nudge">
+        <button id="slower" aria-label="Slower by 5 percent">−</button>
+        <button id="faster" aria-label="Faster by 5 percent">+</button>
+      </div>
+    </div>
+    <input type="range" id="rate" min="25" max="125" step="5" value="100" aria-label="Playback speed">
+    <div class="presets" id="presets"></div>
+    <div class="key">
+      <button id="keyDown" aria-label="Down one semitone">♭</button>
+      <div class="key-read"><b id="keyOut">0</b><span id="keyUnit">Original key</span></div>
+      <button id="keyUp" aria-label="Up one semitone">♯</button>
+      <button id="keyReset" class="key-reset">Reset</button>
+    </div>
+    <div class="an" id="an" hidden>
+      <div class="an-info">
+        <div class="an-key" id="an-key"></div>
+        <div class="an-notes" id="an-notes"></div>
+        <div class="an-acts" id="an-acts" hidden><button class="an-link" id="an-scale">Show scale</button><button class="an-link" id="an-redo">Re-analyze</button></div>
+      </div>
+      <div class="an-now" aria-live="polite"><button class="cnow" id="cnow" aria-label="Show fingerings for the current chord">–</button><span id="cnext"></span></div>
     </div>
 
     <h2>Sections</h2>
@@ -801,6 +807,7 @@ body.sheet-open{overflow:hidden}
     currentBlob=blob||null; if(ctx&&mode==='hq'){ setMode('off'); }
     if(blob){ url=URL.createObjectURL(blob); v.src=url; v.hidden=false; $('repick').hidden=true; }
     else { url=null; v.removeAttribute('src'); v.load(); v.hidden=true; $('repick').hidden=false; }
+    $('vtap').hidden=!blob; $('vtap').classList.remove('playing');
     anLoad(blob);
   }
   function openClip(m,blob){
@@ -1016,8 +1023,9 @@ body.sheet-open{overflow:hidden}
     paintLoop();
   });
   v.addEventListener('loadeddata',captureThumb);
-  v.addEventListener('play',()=>{ $('play').textContent='❚❚'; $('play').setAttribute('aria-label','Pause'); });
-  v.addEventListener('pause',()=>{ $('play').textContent='▶'; $('play').setAttribute('aria-label','Play'); });
+  v.addEventListener('play',()=>{ $('play').textContent='❚❚'; $('play').setAttribute('aria-label','Pause'); $('vtap').classList.add('playing'); $('vtap').setAttribute('aria-label','Pause'); });
+  v.addEventListener('pause',()=>{ $('play').textContent='▶'; $('play').setAttribute('aria-label','Play'); $('vtap').classList.remove('playing'); $('vtap').setAttribute('aria-label','Play'); });
+  $('vtap').onclick=()=>$('play').onclick();
 
   function tick(){
     if(v.duration){
