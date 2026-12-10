@@ -939,7 +939,7 @@ body.sheet-open{overflow:hidden}
     const st=semis+($('pitchBtn').classList.contains('on')?0:12*Math.log2(r));
     const lp=loopOn()?{loopStart:A,loopEnd:B}:{loopStart:0,loopEnd:0};
     lastSync=now;
-    if(v.paused){ hq.schedule(Object.assign({active:false,output:now,semitones:st},lp)); hqSeg=null; return; }
+    if(v.paused||v.readyState<3){ hq.schedule(Object.assign({active:false,output:now,semitones:st},lp)); hqSeg=null; return; }
     const out=now+hqLatency;
     let inp=v.currentTime+hqLatency*r;
     if(loopOn()&&inp>=B) inp=A+((inp-A)%(B-A));
@@ -993,7 +993,11 @@ body.sheet-open{overflow:hidden}
   $('keyUp').onclick=()=>setSemis(semis+1);
   $('keyDown').onclick=()=>setSemis(semis-1);
   $('keyReset').onclick=()=>setSemis(0);
-  ['play','pause'].forEach(ev=>v.addEventListener(ev,hqSync));
+  /* Shifted audio starts only once the video is really playing ('playing', not 'play': iOS takes a moment to start),
+     pauses whenever the video stalls, and the video's speed is reset on every resume so no old nudge lingers. */
+  v.addEventListener('pause',hqSync);
+  v.addEventListener('playing',()=>{ if(mode==='hq'){ v.playbackRate=userRate(); lastSync=0; } hqSync(); });
+  v.addEventListener('waiting',()=>{ if(mode==='hq'&&hq&&ctx&&!internalSeek){ hq.schedule({active:false,output:ctx.currentTime}); hqSeg=null; } });
   v.addEventListener('seeking',()=>{
     if(internalSeek||mode!=='hq'||!hq||!ctx) return;
     hq.schedule({active:false,output:ctx.currentTime}); hqSeg=null;
@@ -1073,7 +1077,7 @@ body.sheet-open{overflow:hidden}
 
   $('play').onclick=()=>{
     if(!v.src) return; ensureAudio();
-    if(v.paused){ if(looping&&A!=null&&B!=null&&(v.currentTime<A||v.currentTime>=B)) v.currentTime=A; v.play(); }
+    if(v.paused){ if(looping&&A!=null&&B!=null&&(v.currentTime<A||v.currentTime>=B)) v.currentTime=A; if(ctx&&mode!=='hq'&&!v.seeking&&v.currentTime>0) v.currentTime=v.currentTime; v.play(); }
     else v.pause();
   };
   const jump=d=>()=>{ seekTo(v.currentTime+d); };
