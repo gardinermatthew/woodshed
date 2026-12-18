@@ -539,8 +539,8 @@ body.sheet-open{overflow:hidden}
       <div class="extras"><button id="p-click">Click</button><button id="p-count">Count-in</button></div>
       <div class="card rec" id="rec">
         <h3>Record a loop</h3>
-        <p class="hint" style="margin-top:0">Play the chords yourself and the app loops your take. After the count-in (1 · 2 · a · 1 · 2 · 3) the mic records the bars you pick and stops on its own. Headphones keep the click out of the recording.</p>
-        <div class="lbl">Length</div><div class="presets" id="r-bars"></div>
+        <p class="hint" style="margin-top:0">Play the chords yourself and the app loops your take. After the count-in (1 · 2 · a · 1 · 2 · 3 · 4, on the metronome’s beat) the mic records the progression the number of times you pick and stops on its own. Headphones keep the click out of the recording.</p>
+        <div class="lbl">Times through the chords</div><div class="presets" id="r-bars"></div>
         <div class="extras"><button id="r-click">Click while recording</button><button id="r-back">Backing while recording</button></div>
         <div class="rcount" id="r-count" hidden aria-live="assertive"><b id="r-big"></b><span id="r-small"></span></div>
         <div class="btnrow" style="margin-top:12px"><button class="btn2 rec-go" id="r-go"><span class="rdot"></span>Record</button></div>
@@ -1916,7 +1916,7 @@ function progTick(){
 }
 /* ---------- Record a loop (Changes) ----------
    Mic → AudioWorklet that stamps each chunk with the audio clock, so the take can be cut to exact bars.
-   Count-in: 1 (beat 1), 2 (beat 3), a (and of 4), 1, 2, 3; recording starts on the next downbeat. */
+   Count-in: clicks on every beat for two bars; words 1 (beat 1), 2 (beat 3), a (and of 4), 1, 2, 3, 4; recording starts on the next downbeat. */
 const RC={state:'idle',raw:null,buf:null,src:null,gain:null,ptimer:null,timers:[],stream:null,node:null,mic:null,mod:null,off:0,pStart:0,nb:0};
 if(T.rBars==null)T.rBars=2;if(T.rClick==null)T.rClick=true;if(T.rBack==null)T.rBack=false;if(T.rPClick==null)T.rPClick=false;if(T.rVol==null)T.rVol=100;
 const REC_WORKLET="class R extends AudioWorkletProcessor{constructor(){super();this.on=true;this.b=new Float32Array(2048);this.n=0;this.t=0;this.port.onmessage=()=>{this.on=false}}"+
@@ -1926,7 +1926,9 @@ const rAt=(t,fn)=>RC.timers.push(setTimeout(fn,Math.max(0,(t-AC.currentTime)*100
 function rMsg(t){$('r-msg').textContent=t||''}
 function rHighlight(bar){if(view==='tools'&&T.tab==='prog')document.querySelectorAll('#p-chart div').forEach((d,k)=>d.classList.toggle('cur',k===bar))}
 function drawRec(){
-  seg('r-bars',[[1,'1 bar'],[2,'2 bars'],[3,'3 bars'],[4,'4 bars']],T.rBars,v=>{T.rBars=v;saveT();drawRec()});
+  const nbars=progLayout(PR(T.prog)).bars.length;
+  seg('r-bars',[[1,'Once'],[2,'Twice'],[3,'3 times'],[4,'4 times']],T.rBars,v=>{T.rBars=v;saveT();drawRec()});
+  $('r-bars').querySelectorAll('button').forEach(b=>b.title=(+b.dataset.v*nbars)+' bars');
   toggle('r-click',T.rClick);toggle('r-back',T.rBack);toggle('r-pclick',T.rPClick);
   const busy=RC.state!=='idle';
   $('r-go').disabled=RC.state==='finishing';$('r-go').innerHTML=busy?'Cancel':'<span class="rdot"></span>Record';$('r-go').classList.toggle('on',busy);
@@ -1936,9 +1938,9 @@ function drawRec(){
     seg('r-nudge',[[-20,'−20 ms'],[-5,'−5'],[5,'+5'],[20,'+20 ms']],null,v=>{RC.off=Math.max(-300,Math.min(300,RC.off+v));rBuild();rInfo();if(RC.src){loopStop();loopPlay()}});
     rInfo()}
 }
-function rInfo(){const r=RC.raw;if(!r)return;const pr=PR(r.prog),sc=SC(pr.fits[0]),L=progLayout(pr);
-  const names=[];for(let b=0;b<r.N;b++){const c=pr.c[L.bars[b%L.bars.length].i];names.push(chordName(r.key,c,sc))}
-  $('r-info').textContent=`${r.N} bar${r.N>1?'s':''} at ${r.bpm} BPM · ${names.join(' – ')} · ${(r.len/r.sr).toFixed(1)} s`+(RC.off?` · shifted ${RC.off>0?'+':''}${RC.off} ms`:'')}
+function rInfo(){const r=RC.raw;if(!r)return;const pr=PR(r.prog),sc=SC(pr.fits[0]);
+  const m=Math.floor(r.len/r.sr/60),sec=Math.round(r.len/r.sr%60);
+  $('r-info').textContent=`${pr.name.replace(/:.*/,'')} in ${nn(r.key,r.key,sc)} · ${r.reps===1?'once':r.reps===2?'twice':r.reps+' times'} through (${r.N} bars) at ${r.bpm} BPM · ${m?m+':'+String(sec).padStart(2,'0'):sec+' s'}`+(RC.off?` · shifted ${RC.off>0?'+':''}${RC.off} ms`:'')}
 async function recStart(){
   const ctx=ac();G().load();progStop();loopStop();recCleanup();
   RC.state='arming';drawRec();$('r-big').textContent='…';$('r-small').textContent='Allow the microphone if asked';
@@ -1955,18 +1957,20 @@ async function recStart(){
   RC.mic.connect(RC.node);RC.node.connect(sink);
   if(RC.state!=='arming'){recCleanup();return}
   RC.state='counting';rMsg('');drawRec();
-  const pr=PR(T.prog),L=progLayout(pr),bpm=T.pBpm,beat=60/bpm,bar=4*beat,N=T.rBars,t0=ctx.currentTime+0.5,recS=t0+2*bar,recE=recS+N*bar;
+  const pr=PR(T.prog),L=progLayout(pr),NB=L.bars.length,reps=T.rBars,bpm=T.pBpm,beat=60/bpm,bar=4*beat,N=reps*NB,t0=ctx.currentTime+0.5,recS=t0+2*bar,recE=recS+N*bar;
   const first=chordName(T.key,pr.c[L.bars[0].i],SC(pr.fits[0]));
-  [[0,'1',2],[2,'2',2],[3.5,'a',0],[4,'1',2],[5,'2',1],[6,'3',1]].forEach(([b,l,lv])=>{const t=t0+b*beat;click(t,lv,0.9);rAt(t,()=>{$('r-big').textContent=l;$('r-small').textContent='First chord: '+first})});
-  rAt(t0+7*beat,()=>{$('r-big').textContent='';$('r-small').textContent='Get ready…'});
+  // the click runs on every beat at metronome cadence (accent on each downbeat); the count words ride on top
+  for(let k=0;k<8;k++)click(t0+k*beat,k%4===0?2:1,0.9);
+  click(t0+3.5*beat,0,0.55);
+  [[0,'1'],[2,'2'],[3.5,'a'],[4,'1'],[5,'2'],[6,'3'],[7,'4']].forEach(([b,l])=>rAt(t0+b*beat,()=>{$('r-big').textContent=l;$('r-small').textContent=b<7?'First chord: '+first:'Here we go…'}));
   for(let b=0;b<N;b++){const bt=recS+b*bar,c=pr.c[L.bars[b%L.bars.length].i],notes=voice(mod(T.key+c[0],12),c[1]);
-    rAt(bt,()=>{RC.state='recording';$('r-big').innerHTML='<span class="rdot big"></span>'+esc(chordName(T.key,c,SC(pr.fits[0])));$('r-small').textContent=`Recording · bar ${b+1} of ${N}`;rHighlight(b)});
+    rAt(bt,()=>{RC.state='recording';$('r-big').innerHTML='<span class="rdot big"></span>'+esc(chordName(T.key,c,SC(pr.fits[0])));$('r-small').textContent=reps>1?`Recording · time ${Math.floor(b/NB)+1} of ${reps} · bar ${b%NB+1} of ${NB}`:`Recording · bar ${b+1} of ${NB}`;rHighlight(b%NB)});
     for(let k=0;k<4;k++){const t=bt+k*beat;if(T.rClick)click(t,k===0?1:0,0.7);if(T.rBack)strum(t,notes,'D',beat*1.05,0.22)}}
   rAt(recE,()=>{RC.state='finishing';$('r-big').textContent='Done';$('r-small').textContent='Saving your take…';drawRec()});
   rAt(recE+0.35,()=>{
     try{if(RC.node.port)RC.node.port.postMessage('stop')}catch(e){}
     const sr=ctx.sampleRate,lat=(ctx.outputLatency||ctx.baseLatency||0)+0.015;
-    RC.raw={chunks,sr,recS,lat,len:Math.round(N*bar*sr),bpm,N,prog:T.prog,key:T.key};RC.off=0;
+    RC.raw={chunks,sr,recS,lat,len:Math.round(N*bar*sr),bpm,N,NB,reps,prog:T.prog,key:T.key};RC.off=0;
     recCleanup();rBuild();RC.state='idle';rHighlight(-1);drawRec();rDraw();
     if(!RC.buf)rMsg('Nothing was recorded. Check the microphone and try again.');else rMsg('');
   });
@@ -1999,7 +2003,9 @@ function rDraw(){
   for(let x=0;x<W;x++){let mn=0,mx=0;for(let i=Math.floor(x*step);i<Math.floor((x+1)*step);i++){const v=d[i];if(v<mn)mn=v;if(v>mx)mx=v}
     g.fillRect(x,H/2-mx*H/2,1,Math.max(1,(mx-mn)*H/2))}
   g.fillStyle=line;g.globalAlpha=.6;
-  for(let b=1;b<r.N*4;b++){const x=Math.round(b/(r.N*4)*W);g.fillRect(x,b%4===0?0:H*0.42,b%4===0?1.5:1,b%4===0?H:H*0.16)}
+  const beats=r.N*4,showBeats=W/beats>=6;
+  for(let b=1;b<beats;b++){const x=Math.round(b/beats*W),pass=b%(r.NB*4)===0,barL=b%4===0;
+    if(pass)g.fillRect(x-1,0,2.5,H);else if(barL)g.fillRect(x,0,1,H);else if(showBeats)g.fillRect(x,H*0.42,1,H*0.16)}
   g.globalAlpha=1;
 }
 function loopPlay(){
@@ -2010,7 +2016,7 @@ function loopPlay(){
   RC.ptimer=setInterval(()=>{
     while(RC.pStart+RC.nb*beat<AC.currentTime+0.12){const bt=RC.pStart+RC.nb*beat,k=RC.nb%total;
       if(T.rPClick)click(bt,k%4===0?1:0,0.5);
-      if(k%4===0){const bar=k/4;rAt(bt,()=>rHighlight(bar))}
+      if(k%4===0){const bar=(k/4)%r.NB;rAt(bt,()=>rHighlight(bar))}
       RC.nb++}
     const ph=((AC.currentTime-RC.pStart)/(total*beat))%1;if(ph>=0)$('r-head').style.left=(ph*100)+'%';
   },25);
