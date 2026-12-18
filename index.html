@@ -356,6 +356,21 @@ body.sheet-open{overflow:hidden}
 .cd-o{fill:none;stroke:var(--ink);stroke-width:1.5}.cd-o.r{stroke:var(--accent);stroke-width:2.2}
 .cd-dot{fill:var(--ink)}.cd-dot.r{fill:var(--accent)}
 #p-chart div[role=button]{cursor:pointer}
+/* Record a loop */
+.rec{margin-top:16px}
+.card .rec-go{display:inline-flex;align-items:center;gap:8px;background:var(--accent);color:var(--accent-ink);min-width:140px;justify-content:center}
+.card .rec-go.on{background:var(--loop);color:#fff}
+.rdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#e5484d}
+.rec-go .rdot{background:#fff}
+.rdot.big{width:18px;height:18px;margin-right:10px;vertical-align:middle;animation:rpulse 1s infinite}
+@keyframes rpulse{50%{opacity:.35}}
+.rcount{text-align:center;margin-top:12px;background:var(--bg);border-radius:12px;padding:14px 10px}
+.rcount b{display:block;font:700 72px/1 "Barlow Condensed",sans-serif;min-height:72px}
+.rcount span{color:var(--muted);font-size:15px}
+.rwave{position:relative;height:72px;margin-top:12px;background:var(--bg);border-radius:10px;overflow:hidden}
+.rwave canvas{width:100%;height:100%;display:block}
+.rwave i{position:absolute;top:0;bottom:0;width:2px;background:var(--loop);left:0}
+.presets button:disabled{opacity:.4}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -522,6 +537,23 @@ body.sheet-open{overflow:hidden}
       <input type="range" id="p-bpm" min="40" max="200" step="1" aria-label="Tempo">
       <div class="lbl">Strum</div><div class="presets" id="p-strum"></div>
       <div class="extras"><button id="p-click">Click</button><button id="p-count">Count-in</button></div>
+      <div class="card rec" id="rec">
+        <h3>Record a loop</h3>
+        <p class="hint" style="margin-top:0">Play the chords yourself and the app loops your take. After the count-in (1 · 2 · a · 1 · 2 · 3) the mic records the bars you pick and stops on its own. Headphones keep the click out of the recording.</p>
+        <div class="lbl">Length</div><div class="presets" id="r-bars"></div>
+        <div class="extras"><button id="r-click">Click while recording</button><button id="r-back">Backing while recording</button></div>
+        <div class="rcount" id="r-count" hidden aria-live="assertive"><b id="r-big"></b><span id="r-small"></span></div>
+        <div class="btnrow" style="margin-top:12px"><button class="btn2 rec-go" id="r-go"><span class="rdot"></span>Record</button></div>
+        <p class="hint" id="r-msg"></p>
+        <div id="r-take" hidden>
+          <div class="rwave"><canvas id="r-wave" aria-label="Waveform of your recorded loop" role="img"></canvas><i id="r-head"></i></div>
+          <div class="muted" id="r-info" style="font-size:14px;margin-top:6px"></div>
+          <div class="btnrow" style="margin-top:10px"><button class="btn2 pri" id="r-play">Play loop</button><button class="btn2" id="r-again">Record again</button></div>
+          <div class="extras" style="margin-top:10px"><button id="r-pclick">Click with loop</button></div>
+          <div class="lbl">Line up with the beat</div><div class="presets" id="r-nudge"></div>
+          <div class="lbl">Loop volume</div><input type="range" id="r-vol" min="0" max="200" step="5" aria-label="Loop volume">
+        </div>
+      </div>
     </div>
 
     <div class="tpanel" id="tp-fret" hidden>
@@ -1676,11 +1708,12 @@ function showTool(id){
   $('t-keybar').hidden=!['drone','scales','prog'].includes(id);
   ({drone:drawDrone,met:drawMet,scales:drawScales,prog:drawProg,fret:drawFret,tuner:drawTuner})[id]();
 }
-function stopTools(){metStop();droneStop();progStop();tunerStop()}
+function stopTools(){metStop();droneStop();progStop();tunerStop();loopStop();if(RC.state!=='idle'&&RC.state!=='finishing')recCancel()}
 document.addEventListener('woodshed:view',e=>{
   view=e.detail;
   if(view!=='tools')tunerStop();
-  if(view==='practice'){metStop();droneStop();progStop()}
+  if(view==='practice'){metStop();droneStop();progStop();loopStop()}
+  if(view!=='tools'&&RC.state!=='idle'&&RC.state!=='finishing')recCancel();
   if(view==='tools')showTool(T.tab);
   paintBar();if(view==='workout')renderW();
 });
@@ -1851,6 +1884,7 @@ function drawProg(){
   $('p-read').innerHTML=T.pBpm+'<small>BPM</small>';$('p-bpm').value=T.pBpm;
   seg('p-strum',[['hold','Hold'],['quarter','Quarters'],['eighth','Eighths'],['pop','Pop']],T.strum,v=>{T.strum=v;saveT();drawProg()});
   toggle('p-click',T.pClick);toggle('p-count',T.count);
+  drawRec();
   $('p-go').innerHTML=P.on?STOP:PLAY;$('p-go').classList.toggle('on',P.on);$('p-go').setAttribute('aria-label',P.on?'Stop progression':'Play progression');
 }
 $('p-chart').onclick=e=>{const d=e.target.closest('[data-i]');if(!d||!window.WoodshedChords)return;const pr=PR(T.prog),c=pr.c[+d.dataset.i];window.WoodshedChords.open(T.key+c[0],c[1],chordName(T.key,c,SC(pr.fits[0])))};
@@ -1860,7 +1894,7 @@ $('p-dn').onclick=()=>setPBpm(T.pBpm-2);$('p-up').onclick=()=>setPBpm(T.pBpm+2);
 $('p-click').onclick=()=>{T.pClick=!T.pClick;saveT();drawProg()};
 $('p-count').onclick=()=>{T.count=!T.count;saveT();drawProg()};
 $('p-go').onclick=()=>{if(P.on)progStop();else progStart()};
-function progStart(){const ctx=ac();G().load();progStop();P.on=true;P.e=T.count?-8:0;P.next=ctx.currentTime+0.1;P.timer=setInterval(progTick,25);progTick();drawProg()}
+function progStart(){const ctx=ac();G().load();progStop();loopStop();P.on=true;P.e=T.count?-8:0;P.next=ctx.currentTime+0.1;P.timer=setInterval(progTick,25);progTick();drawProg()}
 function progStop(){if(!P.on)return;P.on=false;clearInterval(P.timer);timeouts.forEach(clearTimeout);timeouts=[];drawProg()}
 function strum(t,notes,dir,dur,vol){const ns=dir==='U'?notes.slice(-4).reverse():notes;ns.forEach((m,i)=>G().note(m,t+i*(dir==='U'?0.009:0.014),dur,vol))}
 function progTick(){
@@ -1880,6 +1914,120 @@ function progTick(){
     P.e++;P.next+=dt;
   }
 }
+/* ---------- Record a loop (Changes) ----------
+   Mic → AudioWorklet that stamps each chunk with the audio clock, so the take can be cut to exact bars.
+   Count-in: 1 (beat 1), 2 (beat 3), a (and of 4), 1, 2, 3; recording starts on the next downbeat. */
+const RC={state:'idle',raw:null,buf:null,src:null,gain:null,ptimer:null,timers:[],stream:null,node:null,mic:null,mod:null,off:0,pStart:0,nb:0};
+if(T.rBars==null)T.rBars=2;if(T.rClick==null)T.rClick=true;if(T.rBack==null)T.rBack=false;if(T.rPClick==null)T.rPClick=false;if(T.rVol==null)T.rVol=100;
+const REC_WORKLET="class R extends AudioWorkletProcessor{constructor(){super();this.on=true;this.b=new Float32Array(2048);this.n=0;this.t=0;this.port.onmessage=()=>{this.on=false}}"+
+ "process(i,o){const c=i[0]&&i[0][0];if(!this.on)return false;if(c){if(this.n===0)this.t=currentTime;this.b.set(c,this.n);this.n+=c.length;if(this.n>=2048){this.port.postMessage({t:this.t,d:this.b.slice(0,this.n)});this.n=0}}return true}}"+
+ "registerProcessor('ws-rec',R)";
+const rAt=(t,fn)=>RC.timers.push(setTimeout(fn,Math.max(0,(t-AC.currentTime)*1000)));
+function rMsg(t){$('r-msg').textContent=t||''}
+function rHighlight(bar){if(view==='tools'&&T.tab==='prog')document.querySelectorAll('#p-chart div').forEach((d,k)=>d.classList.toggle('cur',k===bar))}
+function drawRec(){
+  seg('r-bars',[[1,'1 bar'],[2,'2 bars'],[3,'3 bars'],[4,'4 bars']],T.rBars,v=>{T.rBars=v;saveT();drawRec()});
+  toggle('r-click',T.rClick);toggle('r-back',T.rBack);toggle('r-pclick',T.rPClick);
+  const busy=RC.state!=='idle';
+  $('r-go').disabled=RC.state==='finishing';$('r-go').innerHTML=busy?'Cancel':'<span class="rdot"></span>Record';$('r-go').classList.toggle('on',busy);
+  $('r-take').hidden=!RC.buf||busy;$('r-count').hidden=!busy;
+  $('r-bars').querySelectorAll('button').forEach(b=>b.disabled=busy);
+  if(RC.buf){$('r-play').textContent=RC.src?'Stop':'Play loop';$('r-vol').value=T.rVol;
+    seg('r-nudge',[[-20,'−20 ms'],[-5,'−5'],[5,'+5'],[20,'+20 ms']],null,v=>{RC.off=Math.max(-300,Math.min(300,RC.off+v));rBuild();rInfo();if(RC.src){loopStop();loopPlay()}});
+    rInfo()}
+}
+function rInfo(){const r=RC.raw;if(!r)return;const pr=PR(r.prog),sc=SC(pr.fits[0]),L=progLayout(pr);
+  const names=[];for(let b=0;b<r.N;b++){const c=pr.c[L.bars[b%L.bars.length].i];names.push(chordName(r.key,c,sc))}
+  $('r-info').textContent=`${r.N} bar${r.N>1?'s':''} at ${r.bpm} BPM · ${names.join(' – ')} · ${(r.len/r.sr).toFixed(1)} s`+(RC.off?` · shifted ${RC.off>0?'+':''}${RC.off} ms`:'')}
+async function recStart(){
+  const ctx=ac();G().load();progStop();loopStop();recCleanup();
+  RC.state='arming';drawRec();$('r-big').textContent='…';$('r-small').textContent='Allow the microphone if asked';
+  try{try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
+    RC.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  }catch(e){RC.state='idle';drawRec();try{navigator.audioSession.type='playback'}catch(err){}
+    rMsg('The microphone isn’t available. Allow microphone access for this site. It can’t work inside the Claude artifact viewer, only in the installed app or Safari.');return}
+  if(RC.state!=='arming'){recCleanup();return}
+  const chunks=[];RC.mic=ctx.createMediaStreamSource(RC.stream);const sink=ctx.createGain();sink.gain.value=0;sink.connect(ctx.destination);
+  try{if(!RC.mod)RC.mod=ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([REC_WORKLET],{type:'text/javascript'})));await RC.mod;
+    RC.node=new AudioWorkletNode(ctx,'ws-rec',{numberOfInputs:1,numberOfOutputs:1});RC.node.port.onmessage=e=>chunks.push(e.data);
+  }catch(e){RC.mod=null;RC.node=ctx.createScriptProcessor(2048,1,1);
+    RC.node.onaudioprocess=ev=>chunks.push({t:ctx.currentTime-2048/ctx.sampleRate,d:ev.inputBuffer.getChannelData(0).slice(0)})}
+  RC.mic.connect(RC.node);RC.node.connect(sink);
+  if(RC.state!=='arming'){recCleanup();return}
+  RC.state='counting';rMsg('');drawRec();
+  const pr=PR(T.prog),L=progLayout(pr),bpm=T.pBpm,beat=60/bpm,bar=4*beat,N=T.rBars,t0=ctx.currentTime+0.5,recS=t0+2*bar,recE=recS+N*bar;
+  const first=chordName(T.key,pr.c[L.bars[0].i],SC(pr.fits[0]));
+  [[0,'1',2],[2,'2',2],[3.5,'a',0],[4,'1',2],[5,'2',1],[6,'3',1]].forEach(([b,l,lv])=>{const t=t0+b*beat;click(t,lv,0.9);rAt(t,()=>{$('r-big').textContent=l;$('r-small').textContent='First chord: '+first})});
+  rAt(t0+7*beat,()=>{$('r-big').textContent='';$('r-small').textContent='Get ready…'});
+  for(let b=0;b<N;b++){const bt=recS+b*bar,c=pr.c[L.bars[b%L.bars.length].i],notes=voice(mod(T.key+c[0],12),c[1]);
+    rAt(bt,()=>{RC.state='recording';$('r-big').innerHTML='<span class="rdot big"></span>'+esc(chordName(T.key,c,SC(pr.fits[0])));$('r-small').textContent=`Recording · bar ${b+1} of ${N}`;rHighlight(b)});
+    for(let k=0;k<4;k++){const t=bt+k*beat;if(T.rClick)click(t,k===0?1:0,0.7);if(T.rBack)strum(t,notes,'D',beat*1.05,0.22)}}
+  rAt(recE,()=>{RC.state='finishing';$('r-big').textContent='Done';$('r-small').textContent='Saving your take…';drawRec()});
+  rAt(recE+0.35,()=>{
+    try{if(RC.node.port)RC.node.port.postMessage('stop')}catch(e){}
+    const sr=ctx.sampleRate,lat=(ctx.outputLatency||ctx.baseLatency||0)+0.015;
+    RC.raw={chunks,sr,recS,lat,len:Math.round(N*bar*sr),bpm,N,prog:T.prog,key:T.key};RC.off=0;
+    recCleanup();rBuild();RC.state='idle';rHighlight(-1);drawRec();rDraw();
+    if(!RC.buf)rMsg('Nothing was recorded. Check the microphone and try again.');else rMsg('');
+  });
+}
+function recCleanup(){
+  RC.timers.forEach(clearTimeout);RC.timers=[];
+  try{RC.mic&&RC.mic.disconnect()}catch(e){}try{RC.node&&RC.node.disconnect()}catch(e){}
+  if(RC.stream)RC.stream.getTracks().forEach(t=>t.stop());RC.stream=null;RC.mic=null;RC.node=null;
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+}
+function recCancel(){recCleanup();RC.state='idle';rHighlight(-1);drawRec();rMsg('Recording cancelled.')}
+function rBuild(){
+  const r=RC.raw;if(!r||!r.chunks.length){RC.buf=null;return}
+  const out=new Float32Array(r.len),start=r.recS+r.lat+RC.off/1000;let any=false;
+  r.chunks.forEach(c=>{const base=Math.round((c.t-start)*r.sr);for(let i=0;i<c.d.length;i++){const j=base+i;if(j>=0&&j<r.len){out[j]=c.d[i];any=true}}});
+  if(!any){RC.buf=null;return}
+  let pk=0;for(let i=0;i<out.length;i++)pk=Math.max(pk,Math.abs(out[i]));
+  const g=pk>0?Math.min(4,0.9/pk):1,f=Math.min(Math.round(r.sr*0.004),out.length>>2);
+  for(let i=0;i<out.length;i++)out[i]*=g;
+  for(let i=0;i<f;i++){const k=i/f;out[i]*=k;out[out.length-1-i]*=k}
+  const ctx=ac();RC.buf=ctx.createBuffer(1,out.length,r.sr);RC.buf.copyToChannel?RC.buf.copyToChannel(out,0):RC.buf.getChannelData(0).set(out);
+  rDraw();
+}
+function rDraw(){
+  const cv=$('r-wave'),r=RC.raw;if(!RC.buf||!cv)return;
+  const W=cv.clientWidth||320,H=cv.clientHeight||72,dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;
+  const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,H);
+  const cs=getComputedStyle(document.documentElement),ink=cs.getPropertyValue('--accent').trim()||'#2E9A68',line=cs.getPropertyValue('--muted').trim()||'#888';
+  const d=RC.buf.getChannelData(0),step=d.length/W;g.fillStyle=ink;
+  for(let x=0;x<W;x++){let mn=0,mx=0;for(let i=Math.floor(x*step);i<Math.floor((x+1)*step);i++){const v=d[i];if(v<mn)mn=v;if(v>mx)mx=v}
+    g.fillRect(x,H/2-mx*H/2,1,Math.max(1,(mx-mn)*H/2))}
+  g.fillStyle=line;g.globalAlpha=.6;
+  for(let b=1;b<r.N*4;b++){const x=Math.round(b/(r.N*4)*W);g.fillRect(x,b%4===0?0:H*0.42,b%4===0?1.5:1,b%4===0?H:H*0.16)}
+  g.globalAlpha=1;
+}
+function loopPlay(){
+  if(!RC.buf)return;const ctx=ac();progStop();loopStop(true);
+  const s=ctx.createBufferSource();s.buffer=RC.buf;s.loop=true;const gn=ctx.createGain();gn.gain.value=T.rVol/100;s.connect(gn);gn.connect(ctx.destination);
+  const t=ctx.currentTime+0.08;s.start(t);RC.src=s;RC.gain=gn;RC.pStart=t;RC.nb=0;
+  const r=RC.raw,beat=60/r.bpm,total=r.N*4;
+  RC.ptimer=setInterval(()=>{
+    while(RC.pStart+RC.nb*beat<AC.currentTime+0.12){const bt=RC.pStart+RC.nb*beat,k=RC.nb%total;
+      if(T.rPClick)click(bt,k%4===0?1:0,0.5);
+      if(k%4===0){const bar=k/4;rAt(bt,()=>rHighlight(bar))}
+      RC.nb++}
+    const ph=((AC.currentTime-RC.pStart)/(total*beat))%1;if(ph>=0)$('r-head').style.left=(ph*100)+'%';
+  },25);
+  $('r-head').hidden=false;drawRec();
+}
+function loopStop(quiet){
+  if(!RC.src)return;try{RC.src.stop()}catch(e){}RC.src=null;clearInterval(RC.ptimer);RC.ptimer=null;
+  RC.timers.forEach(clearTimeout);RC.timers=[];$('r-head').hidden=true;rHighlight(-1);if(!quiet)drawRec();
+}
+$('r-go').onclick=()=>{if(RC.state==='idle')recStart();else if(RC.state!=='finishing')recCancel()};
+$('r-again').onclick=()=>recStart();
+$('r-play').onclick=()=>{if(RC.src)loopStop();else loopPlay()};
+$('r-click').onclick=()=>{T.rClick=!T.rClick;saveT();drawRec()};
+$('r-back').onclick=()=>{T.rBack=!T.rBack;saveT();drawRec()};
+$('r-pclick').onclick=()=>{T.rPClick=!T.rPClick;saveT();drawRec()};
+$('r-vol').oninput=e=>{T.rVol=+e.target.value;saveT();if(RC.gain)RC.gain.gain.value=T.rVol/100};
+window.addEventListener('resize',()=>{if(RC.buf)rDraw()});
 
 /* ---------- Fretboard note trainer ---------- */
 const F={q:null,c:0,t:0,streak:0,done:false};

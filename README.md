@@ -5,7 +5,7 @@ Your guitar training app, in four tabs:
 - **Workout**: a daily routine of timed blocks (warm-up, scale of the day, fretboard notes, playing over changes, ear training, learning a lick). Each block opens the right tool with the right settings. Today's key, scale and progression rotate daily. Build your own routines; progress (streak, minutes, warm-up top tempo) is logged on the device.
 - **Clips**: slow down guitar videos, loop sections, and keep practice notes. Each clip is analyzed once for its likely key and chords (shown as a chord strip under the timeline, the current chord, and the notes in the current loop). Tap any chord to see fingering diagrams for it. Videos stay on your device.
 - **Ear**: intervals, chord qualities, and scale degrees played on recorded acoustic guitar.
-- **Tools**: drone, metronome with speed trainer, scales and modes on a fretboard, backing progressions (Changes), fretboard note trainer, and a tuner.
+- **Tools**: drone, metronome with speed trainer, scales and modes on a fretboard, backing progressions (Changes, with a 1–4 bar loop recorder for your own playing), fretboard note trainer, and a tuner.
 - **Notepad** (pencil): free-form notes that save as you type, with search; also lists the notes you've written on clips.
 - **Settings** (gear): theme, backup and restore, resets, credits, and the tip link.
 
@@ -19,7 +19,7 @@ Your guitar training app, in four tabs:
 Open the link in **Safari** → Share → **Add to Home Screen**. It opens full screen with its own icon.
 
 ## Updating
-Edit `index.html`, then change `VERSION` in `sw.js` (e.g. `woodshed-v25`) so phones fetch the new version. Close and reopen the app to pick it up.
+Edit `index.html`, then change `VERSION` in `sw.js` (e.g. `woodshed-v26`) so phones fetch the new version. Close and reopen the app to pick it up.
 
 ## Notes
 - Clips saved in the browser version and the home-screen version are separate. Use Settings › Export backup / Import backup to move loops, notes and progress between them (videos need to be chosen again).
