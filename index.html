@@ -202,7 +202,7 @@ textarea{width:100%;min-height:96px;font:inherit;color:var(--ink);background:var
 .card{background:var(--surface);border-radius:14px;padding:14px;margin-top:12px}
 .card h3{margin:0 0 6px;font:700 22px/1.1 "Barlow Condensed",sans-serif}
 .lbl{font-size:14px;color:var(--muted);margin:14px 0 6px}
-.sel{font:600 16px "Barlow",system-ui,sans-serif;color:var(--ink);background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23888' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center;border:0;border-radius:10px;padding:12px 32px 12px 12px;-webkit-appearance:none;appearance:none;min-width:0}
+select.sel{font:600 16px "Barlow",system-ui,sans-serif;color:var(--ink);background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23888' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center;border:0;border-radius:10px;padding:12px 32px 12px 12px;-webkit-appearance:none;appearance:none;min-width:0}
 .card .sel{background-color:var(--bg)}
 .selrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:8px}
 .center{display:grid;justify-items:center;gap:8px}
@@ -461,6 +461,7 @@ body.sheet-open{overflow:hidden}
         <select class="sel" id="w-scale" aria-label="Scale"></select>
       </div>
       <select class="sel" id="w-prog" aria-label="Progression" style="margin-top:8px;width:100%"></select>
+      <div id="w-lickbox" hidden><div class="lbl">Lick to learn</div><select class="sel" id="w-lick" style="width:100%"  aria-label="Lick to learn"></select></div>
       <button class="quick" id="w-shuffle">Shuffle today’s picks</button>
     </div>
     <div class="card">
@@ -705,6 +706,15 @@ body.sheet-open{overflow:hidden}
     </div>
     <input type="range" id="rate" min="25" max="125" step="5" value="100" aria-label="Playback speed">
     <div class="presets" id="presets"></div>
+    <div class="extras"><button id="trOn">Speed trainer</button></div>
+    <div class="card" id="trBox" hidden>
+      <div class="lbl" style="margin-top:0">Start at</div><div class="presets" id="trStart"></div>
+      <div class="lbl">Add</div><div class="presets" id="trStep"></div>
+      <div class="lbl">After this many times through the loop</div><div class="presets" id="trEvery"></div>
+      <div class="lbl">Up to</div><div class="presets" id="trTo"></div>
+      <p class="hint" id="trStat" aria-live="polite"></p>
+      <button class="btn2" id="trAgain" style="margin-top:10px">Start over</button>
+    </div>
     <div class="key">
       <button id="keyDown" aria-label="Down one semitone">♭</button>
       <div class="key-read"><b id="keyOut">0</b><span id="keyUnit">Original key</span></div>
@@ -846,8 +856,8 @@ body.sheet-open{overflow:hidden}
     current=m; current.opened=Date.now();
     A=m.A; B=m.B; looping=(A!=null&&B!=null); activeSec=null; editing='A';
     $('title').value=m.title; $('notes').value=m.notes||''; $('secName').value='';
-    setRate(m.rate||100,true); setSemis(m.semis||0,true);
-    loadSource(blob);
+    setRate(m.rate||100,true);
+    loadSource(blob); setSemis(m.semis||0,true);
     renderSections(); paintLoop();
     $('library').hidden=true; $('appnav').hidden=true; $('player').hidden=false; window.scrollTo(0,0);
     putClip(current);
@@ -1050,7 +1060,7 @@ body.sheet-open{overflow:hidden}
     [...$('presets').children].forEach(b=>b.classList.toggle('on',+b.dataset.p===p));
     if(!silent) saveSoon();
   }
-  presets.forEach(p=>{ const b=document.createElement('button'); b.textContent=p+'%'; b.dataset.p=p; b.onclick=()=>setRate(p); $('presets').appendChild(b); });
+  presets.forEach(p=>{ const b=document.createElement('button'); b.textContent=p+'%'; b.dataset.p=p; b.onclick=()=>{ setRate(p); trReset(); }; $('presets').appendChild(b); });
 
   v.addEventListener('loadedmetadata',()=>{
     $('dur').textContent=fmt(v.duration);
@@ -1069,7 +1079,7 @@ body.sheet-open{overflow:hidden}
       hqDriftCheck();
       if(!dragging) seek.value=Math.round(v.currentTime/v.duration*10000);
       $('cur').textContent=fmt(v.currentTime);
-      anTick();
+      anTick(); trTick();
     }
     requestAnimationFrame(tick);
   }
@@ -1079,7 +1089,7 @@ body.sheet-open{overflow:hidden}
      so dragging never piles up dozens of half-finished seeks. */
   let pendingSeek=null, wasPlaying=false, releaseTimer=null;
   function seekTo(t){
-    t=clamp(t);
+    t=clamp(t); trClean=false;
     if(v.seeking){ pendingSeek=t; return; }
     v.currentTime=t;
   }
@@ -1109,15 +1119,53 @@ body.sheet-open{overflow:hidden}
 
   $('play').onclick=()=>{
     if(!v.src) return; ensureAudio();
-    if(v.paused){ if(looping&&A!=null&&B!=null&&(v.currentTime<A||v.currentTime>=B)) v.currentTime=A; if(ctx&&mode!=='hq'&&!v.seeking&&v.currentTime>0) v.currentTime=v.currentTime; v.play(); }
+    if(v.paused){ if(looping&&A!=null&&B!=null&&(v.currentTime<A||v.currentTime>=B)){ v.currentTime=A; trFromA(); } if(ctx&&mode!=='hq'&&!v.seeking&&v.currentTime>0) v.currentTime=v.currentTime; v.play(); }
     else v.pause();
   };
   const jump=d=>()=>{ seekTo(v.currentTime+d); };
   $('back5').onclick=jump(-5); $('back1').onclick=jump(-1); $('fwd1').onclick=jump(1); $('fwd5').onclick=jump(5);
-  $('slower').onclick=()=>setRate(+rate.value-5);
-  $('faster').onclick=()=>setRate(+rate.value+5);
-  rate.oninput=()=>setRate(+rate.value);
+  $('slower').onclick=()=>{ setRate(+rate.value-5); trReset(); };
+  $('faster').onclick=()=>{ setRate(+rate.value+5); trReset(); };
+  rate.oninput=()=>{ setRate(+rate.value); trReset(); };
   $('vol').oninput=e=>{ ensureAudio(); setVol(+e.target.value); };
+
+  /* ---------- Loop speed trainer ----------
+     Counts full passes of the A/B loop and raises the speed. Settings are saved with the clip.
+     A pass only counts if you didn't jump around inside it. */
+  const TR_DEF={on:false,start:60,step:5,every:3,to:100};
+  let trPass=0, trLast=null, trClean=true, trPend=false;
+  const trCfg=()=>Object.assign({},TR_DEF,current&&current.tr);
+  function trSet(patch){ if(!current) return; current.tr=Object.assign(trCfg(),patch); saveSoon(); trPaint(); }
+  function trFromA(){ trLast=A; trClean=true; }
+  function trReset(){ trPass=0; trPend=false; trPaint(); }
+  function trBegin(){ trReset(); setRate(trCfg().start); if(loopOn()){ trFromA(); v.currentTime=A; } trPaint(); }
+  function trPaint(){
+    const c=trCfg(), r=+rate.value;
+    $('trOn').classList.toggle('on',c.on); $('trOn').setAttribute('aria-pressed',c.on); $('trBox').hidden=!c.on; if(!c.on) return;
+    const chips=(id,opts,val,key)=>{ $(id).innerHTML=opts.map(([x,l])=>`<button data-x="${x}" class="${x===val?'on':''}">${l}</button>`).join('');
+      $(id).onclick=e=>{ const b=e.target.closest('button'); if(!b) return; trPass=0; trSet({[key]:+b.dataset.x}); if(key==='start') trBegin(); }; };
+    chips('trStart',[50,60,70,80].map(x=>[x,x+'%']),c.start,'start');
+    chips('trStep',[[5,'+5%'],[10,'+10%']],c.step,'step');
+    chips('trEvery',[1,2,3,5].map(x=>[x,x]),c.every,'every');
+    chips('trTo',[90,100,110,120].map(x=>[x,x+'%']),c.to,'to');
+    $('trStat').textContent=!loopOn()?'Set A and B and turn Loop on, then press play.'
+      :r>=c.to?`You’re at ${r}%, your top speed. Start over, or raise “Up to”.`
+      :`${r}% now · ${trPass} of ${c.every} pass${c.every>1?'es':''} done · next ${Math.min(c.to,r+c.step)}%`;
+  }
+  function trTick(){
+    const t=v.currentTime, last=trLast; trLast=t;
+    if(!current||!current.tr||!current.tr.on||!loopOn()||v.paused||dragging) return;
+    if(last!=null&&last-t>(B-A)*0.5){ // came round to the start
+      const c=trCfg();
+      if(trClean&&+rate.value<c.to){ if(++trPass>=c.every){ trPass=0; trPend=true; } trPaint(); }
+      trClean=true;
+    }
+    if(trPend&&!v.seeking&&v.readyState>=3){ trPend=false; const c=trCfg(); setRate(Math.min(c.to,+rate.value+c.step)); trPaint(); }
+  }
+  $('trOn').onclick=()=>{ const on=!trCfg().on; trSet({on}); if(on) trBegin(); else trReset(); };
+  $('trAgain').onclick=trBegin;
+  // a loop that ends at the very end of the clip: go round again instead of stopping
+  v.addEventListener('ended',()=>{ if(loopOn()){ v.currentTime=A; v.play(); } });
 
   /* ---------- Loop points ---------- */
   function paintLoop(){
@@ -1138,7 +1186,7 @@ body.sheet-open{overflow:hidden}
     const cur=editing==='A'?A:B;
     $('fineTime').textContent=cur!=null?fmt(cur):'—';
     $('saveSec').disabled=!(A!=null&&B!=null);
-    anNotes();
+    trReset(); anNotes();
     hqSync();
     saveSoon();
   }
@@ -1152,7 +1200,7 @@ body.sheet-open{overflow:hidden}
   function recenterFine(){ const cur=editing==='A'?A:B; if(cur!=null){ fineCenter=cur; $('fineSlider').value=0; } }
 
   $('setA').onclick=()=>{ A=v.currentTime; if(B!=null&&B<=A) B=null; editing='A'; activeSec=null; recenterFine(); renderSections(); paintLoop(); };
-  $('setB').onclick=()=>{ const t=v.currentTime; if(A==null||t<=A) return; B=t; looping=true; editing='B'; activeSec=null; recenterFine(); v.currentTime=A; renderSections(); paintLoop(); };
+  $('setB').onclick=()=>{ const t=v.currentTime; if(A==null||t<=A) return; B=t; looping=true; editing='B'; activeSec=null; recenterFine(); v.currentTime=A; trFromA(); renderSections(); paintLoop(); };
   $('loopToggle').onclick=()=>{ if(A!=null&&B!=null){ looping=!looping; paintLoop(); } };
   $('clear').onclick=()=>{ A=B=null; looping=false; activeSec=null; renderSections(); paintLoop(); };
 
@@ -1190,7 +1238,7 @@ body.sheet-open{overflow:hidden}
       li.innerHTML=`<button class="sec-load${activeSec===i?' on':''}"><b>${esc(s.name)}</b><span>${fmt(s.A)} to ${fmt(s.B)}, ${s.rate}%${s.semis?', '+keyLabel(s.semis):''}</span></button><button class="remove">Remove</button>`;
       li.querySelector('.sec-load').onclick=()=>{
         A=s.A; B=s.B; looping=true; activeSec=i; editing='A'; setRate(s.rate); setSemis(s.semis||0);
-        v.currentTime=A; recenterFine(); renderSections(); paintLoop();
+        v.currentTime=A; trFromA(); recenterFine(); renderSections(); paintLoop();
       };
       const rm=li.querySelector('.remove');
       rm.onclick=()=>{
@@ -1407,7 +1455,8 @@ body.sheet-open{overflow:hidden}
     document.dispatchEvent(new CustomEvent('woodshed:view',{detail:view}));
   }
   document.querySelectorAll('#appnav button').forEach(b=>b.onclick=()=>showView(b.dataset.view));
-  window.Woodshed={showView, view:()=>curView, clipOpen:()=>!!current, openClip:id=>{showView('practice'); openFromLibrary(id);}};
+  window.Woodshed={showView, view:()=>curView, clipOpen:()=>!!current, clips:getClips, pause:()=>v.pause(), playing:()=>!v.paused,
+    openClip:async id=>{ if(current&&current.id!==id) await $('back').onclick(); if(!current) await openFromLibrary(id); showView('practice'); }};
   showView(load('woodshed-view')||'workout');
 
   setVol(volPct);
@@ -1589,6 +1638,11 @@ function drawStats(){
 $('ear-reset').addEventListener('click',()=>{ST[S.mode]={};save('earshed.stats',ST);drawStats()});
 
 setMode(S.mode);
+/* the workout asks which drill needs work, and starts it */
+window.Ear={
+  weakest(){ // few answers pull a drill's score toward 50%, so untried drills get their turn
+    return [['iv','Intervals'],['ch','Chords'],['dg','Degrees']].map(([m,name])=>{let c=0,t=0;Object.values(ST[m]||{}).forEach(x=>{c+=x[0];t+=x[1]});return {m,name,t,pc:t?Math.round(100*c/t):0,s:(c+1)/(t+2)}}).sort((a,b)=>a.s-b.s)[0]},
+  start(m){if(S.mode!==m)setMode(m);if(!Q||answered)next();else playQ(1)}};
 /* shared guitar engine for Workout and Tools */
 window.Guitar={ctx:()=>audio(),note:(m,t,d,v)=>{audio();note(m,t,d,v)},load:()=>{audio();return loadSamples()}};
 document.addEventListener('woodshed:view',e=>{if(e.detail!=='practice')return;
@@ -1708,14 +1762,14 @@ function showTool(id){
   $('t-keybar').hidden=!['drone','scales','prog'].includes(id);
   ({drone:drawDrone,met:drawMet,scales:drawScales,prog:drawProg,fret:drawFret,tuner:drawTuner})[id]();
 }
-function stopTools(){metStop();droneStop();progStop();tunerStop();loopStop();if(RC.state!=='idle'&&RC.state!=='finishing')recCancel()}
+function stopTools(){window.Woodshed.pause();metStop();droneStop();progStop();tunerStop();loopStop();if(RC.state!=='idle'&&RC.state!=='finishing')recCancel()}
 document.addEventListener('woodshed:view',e=>{
   view=e.detail;
   if(view!=='tools')tunerStop();
   if(view==='practice'){metStop();droneStop();progStop();loopStop()}
   if(view!=='tools'&&RC.state!=='idle'&&RC.state!=='finishing')recCancel();
   if(view==='tools')showTool(T.tab);
-  paintBar();if(view==='workout')renderW();
+  paintBar();if(view==='workout'){renderW();refreshClips().then(()=>{if(view==='workout'&&!editing)renderW()})}
 });
 
 /* ---------- Drone ---------- */
@@ -2142,8 +2196,8 @@ const BT={
   scale:{title:'Scale of the day',tool:'scales',min:8,text:'Play {scale} one position at a time over the drone. Go slowly and listen to how each note sits against the root.'},
   fret:{title:'Fretboard notes',tool:'fret',min:4,text:'Name notes on the neck until you stop counting frets.'},
   prog:{title:'Play over changes',tool:'prog',min:8,text:'Improvise over {prog} using {scale}. Aim for a chord tone each time the chord changes.'},
-  ear:{title:'Ear training',tool:'ear',min:5,text:'Work on the drill with your lowest accuracy.'},
-  lick:{title:'Learn a lick',tool:'practice',min:10,text:'Loop the hardest bar of the clip you are learning. Start slow; raise the speed 5% after each clean pass.'},
+  ear:{title:'Ear training',tool:'ear',min:5,text:'Starts on the drill that needs the most work.'},
+  lick:{title:'Learn a lick',tool:'practice',min:10,text:'Loop the hardest bar and turn on the speed trainer. Start slow and let it build.'},
   drone:{title:'Drone jam',tool:'drone',min:5,text:'Improvise freely over the drone using {scale}.'},
   rhythm:{title:'Rhythm and timing',tool:'met',min:5,text:'Strum or pick along with the click. Change the subdivision every minute.'},
   tune:{title:'Tune up',tool:'tuner',min:1,text:'Tune every string before you start.'}
@@ -2175,7 +2229,12 @@ function setPick(patch){
 }
 const routine=()=>W.routines.find(r=>r.id===W.active)||W.routines[0];
 const btitle=b=>b.title||BT[b.t].title;
+let CLIPS=[];
+const refreshClips=()=>window.Woodshed.clips().then(l=>{CLIPS=l.sort((a,b)=>b.opened-a.opened)}).catch(()=>{});
+const lickClip=()=>CLIPS.find(c=>c.id===W.lick)||CLIPS[0]||null;
 function btext(b){const p=picks(),sc=SC(p.scale);
+  if(b.t==='ear'){const w=window.Ear.weakest();return w.t<10?`${w.name}. You haven’t done many of these yet.`:`${w.name}, your weakest drill at ${w.pc}%.`}
+  if(b.t==='lick'){const c=lickClip();return c?`“${c.title}” at ${c.rate||100}%. ${BT.lick.text}`:'Add a clip in the Clips tab, then come back to it here.'}
   return BT[b.t].text.replace('{scale}',sname(p.key,sc)).replace('{prog}',PR(p.prog).name.replace(/:.*/,'')+' in '+nn(p.key,p.key,SC(PR(p.prog).fits[0])))}
 
 const remaining=()=>!R?0:R.endAt?(R.endAt-Date.now())/1000:R.left;
@@ -2184,7 +2243,7 @@ function startWorkout(){
   const r=routine();R={rid:r.id,i:0,date:today()};beginBlock(0);
 }
 function beginBlock(i){
-  const b=routine().blocks[i];R.i=i;R.dur=b.min*60;R.endAt=Date.now()+R.dur*1000;R.left=null;M.max=0;saveR();
+  const b=routine().blocks[i];R.i=i;R.dur=b.min*60;R.ear=null;R.endAt=Date.now()+R.dur*1000;R.left=null;M.max=0;saveR();
   applyBlock(b,true);renderW();paintBar();
 }
 function applyBlock(b,withAudio){
@@ -2193,7 +2252,9 @@ function applyBlock(b,withAudio){
   if(b.t==='rhythm')T.tr=false;
   saveT();syncKeybar();
   const tool=BT[b.t].tool;
-  if(tool==='ear'||tool==='practice'){window.Woodshed.showView(tool);return}
+  if(tool==='ear'){window.Woodshed.showView('ear');if(withAudio){if(!R.ear)R.ear=window.Ear.weakest().m;window.Ear.start(R.ear)}return}
+  if(tool==='practice'){window.Woodshed.showView('practice');const i=R&&R.i;
+    refreshClips().then(()=>{const c=lickClip();if(c&&R&&R.i===i&&view==='practice')window.Woodshed.openClip(c.id)});return}
   if(view!=='tools')window.Woodshed.showView('tools');
   showTool(tool);
   if(withAudio)blockAudio(b);
@@ -2247,6 +2308,7 @@ $('w-pause').onclick=pauseToggle;
 $('w-next').onclick=()=>finishBlock(false);
 $('w-add').onclick=()=>{if(!R)return;R.dur+=60;if(R.endAt)R.endAt+=60000;else R.left+=60;saveR();paintTimer();paintBar()};
 $('w-end').onclick=()=>{if(!R)return;const b=routine().blocks[R.i],spent=(R.dur-Math.max(0,remaining()))/60;if(b&&spent>=0.25)logBlock(b,spent);endWorkout(false)};
+$('w-lick').onchange=e=>{W.lick=e.target.value;saveW();renderW()};
 $('w-goto').onclick=()=>{if(R)applyBlock(routine().blocks[R.i],false)};
 $('w-start').onclick=startWorkout;
 
@@ -2270,6 +2332,9 @@ function renderW(){
   $('w-blocks').innerHTML=r.blocks.map((b,i)=>{
     const done=L&&L.b[b.t],cur=R&&R.i===i;
     return `<li class="${cur?'cur':done?'done':''}"><span class="num">${done&&!cur?'✓':i+1}</span><div><div class="bt">${esc(btitle(b))}</div><div class="bd">${esc(btext(b))}</div></div><span class="bm">${b.min} min</span></li>`}).join('');
+  $('w-lickbox').hidden=!CLIPS.length;
+  $('w-lick').innerHTML=`<option value="">Last one I opened</option>`+CLIPS.map(c=>`<option value="${esc(c.id)}">${esc(c.title)}</option>`).join('');
+  $('w-lick').value=CLIPS.some(c=>c.id===W.lick)?W.lick:'';
   const total=r.blocks.reduce((a,b)=>a+b.min,0);
   $('w-start').hidden=!!R;$('w-start').textContent=`Start workout · ${total} min`;
   $('w-run').hidden=!R;
@@ -2316,13 +2381,13 @@ $('w-editor').addEventListener('click',e=>{
 });
 
 /* ---------- Init ---------- */
-window.WoodshedTools={openScale:(k,s)=>{T.tab='scales';T.pos=0;setKey(k,s);window.Woodshed.showView('tools');showTool('scales')}};
+window.WoodshedTools={busy:()=>!!((R&&R.endAt)||M.on||drone||P.on||RC.state!=='idle'||RC.src||U.stream),openScale:(k,s)=>{T.tab='scales';T.pos=0;setKey(k,s);window.Woodshed.showView('tools');showTool('scales')}};
 if(R&&R.date!==today())R=null;
 if(R&&R.endAt){R.left=Math.max(0,remaining());R.endAt=0} // resuming after a reload: wait for a tap
 saveR();
 syncKeybar();
 showTool(T.tab);
-renderW();paintBar();
+renderW();paintBar();refreshClips().then(()=>{if(!editing)renderW()});
 })();
 </script>
 <script>
@@ -2370,6 +2435,7 @@ function cleanClip(c){
     thumb:typeof c.thumb==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(c.thumb)&&c.thumb.length<200000?c.thumb:null,
     rate:num(c.rate,100),semis:num(c.semis,0),A:c.A==null?null:num(c.A,null),B:c.B==null?null:num(c.B,null),
     sections:Array.isArray(c.sections)?c.sections.slice(0,200).map(s=>({name:str(s&&s.name,'Section',200),A:num(s&&s.A,0),B:num(s&&s.B,0),rate:num(s&&s.rate,100),semis:num(s&&s.semis,0)})):[],
+    tr:c.tr&&typeof c.tr==='object'?{on:!!c.tr.on,start:num(c.tr.start,60),step:num(c.tr.step,5),every:num(c.tr.every,3),to:num(c.tr.to,100)}:undefined,
     notes:str(c.notes,'',20000),noVideo:false};
 }
 $('st-import').onchange=async e=>{
@@ -2536,6 +2602,26 @@ sheet.addEventListener('click',e=>{if(e.target===sheet)close()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sheet.hidden)close()});
 document.addEventListener('woodshed:view',close);
 window.WoodshedChords={open,close,voicings};
+})();
+</script>
+<script>
+/* ---------- Keep the screen awake while a workout, tool or clip is running ---------- */
+(function(){
+if(!('wakeLock' in navigator))return;
+let lock=null,asking=false,retry=0;
+const need=()=>!document.hidden&&(window.Woodshed.playing()||window.WoodshedTools.busy());
+async function check(){
+  const n=need();
+  if(!n&&lock){const l=lock;lock=null;l.release().catch(()=>{});return}
+  if(!n||lock||asking||Date.now()<retry)return;
+  asking=true;
+  try{const l=await navigator.wakeLock.request('screen');lock=l;l.addEventListener('release',()=>{if(lock===l)lock=null})}
+  catch(e){retry=Date.now()+15000}
+  asking=false;
+}
+setInterval(check,1000);
+document.addEventListener('visibilitychange',()=>{retry=0;check()});
+document.addEventListener('click',()=>{retry=0;setTimeout(check,50)});
 })();
 </script>
 </body>
