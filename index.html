@@ -846,7 +846,7 @@ body.sheet-open{overflow:hidden}
   /* ---------- Opening a clip ---------- */
   function loadSource(blob){
     if(url) URL.revokeObjectURL(url);
-    currentBlob=blob||null; if(ctx&&mode==='hq'){ setMode('off'); }
+    currentBlob=blob||null; hqFailed=false; internalSeek=false; if(mode!=='off') setMode('off');
     if(blob){ url=URL.createObjectURL(blob); v.src=url; v.hidden=false; $('repick').hidden=true; }
     else { url=null; v.removeAttribute('src'); v.load(); v.hidden=true; $('repick').hidden=false; }
     $('vtap').hidden=!blob; $('vtap').classList.remove('playing');
@@ -890,28 +890,34 @@ body.sheet-open{overflow:hidden}
     v.addEventListener('seeked',grab,{once:true}); v.currentTime=target;
   }
 
-  /* ---------- Volume via Web Audio (iOS ignores video.volume) ---------- */
+  /* ---------- Clip sound ----------
+     Normally the video plays its own sound, so the phone keeps picture and sound locked together itself.
+     Never route the video through Web Audio (createMediaElementSource) for this: Safari lets it drift after pauses and seeks.
+     The separate audio engine below is used only for a key change, or a volume the video can't do on its own. */
   let ctx=null, gain=null, volPct=+(load('woodshed-vol')||100);
   try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
+  const volSettable=(()=>{ try{ const t=document.createElement('video'); t.volume=0.5; return t.volume===0.5; }catch(e){ return false; } })(); // false on iPhone
+  const needEngine=()=>semis!==0||volPct>100||(volPct<100&&!volSettable);
   /* ---------- Key change ----------
-     High quality: Signalsmith Stretch (MIT) fed with the clip's decoded audio, kept in sync with the video.
-     Fallback: simple delay-line shifter if the library can't load. */
+     High quality: Signalsmith Stretch (MIT) fed with the clip's decoded audio; the video is muted and the audio follows it.
+     Fallback: simple delay-line shifter on the video's own sound if the library can't load. */
   const STRETCH_SRC='lib/SignalsmithStretch.js';
   const WIN=0.06;
   let semis=0, mode='off', mediaSrc=null, elemGain=null, basic=null;
-  let hq=null, hqPromise=null, hqFailed=false, hqBufferFor=null, hqSeg=null, hqLatency=0.15, lastSync=0;
+  let hq=null, hqPromise=null, hqFailed=false, hqBufferFor=null, hqSeg=null, hqLatency=0.15;
   let currentBlob=null, keyBusy=false, keyToken=0;
 
   function ensureAudio(){
-    if(ctx){ if(ctx.state==='suspended') ctx.resume(); return true; }
+    if(ctx){ if(ctx.state!=='running') ctx.resume().catch(()=>{}); return true; }
     try{
       ctx=new (window.AudioContext||window.webkitAudioContext)();
-      mediaSrc=ctx.createMediaElementSource(v);
       gain=ctx.createGain(); gain.gain.value=volPct/100; gain.connect(ctx.destination);
-      elemGain=ctx.createGain(); mediaSrc.connect(elemGain); elemGain.connect(gain);
-      if(semis!==0) applyKey();
       return true;
     }catch(e){ ctx=null; gain=null; return false; }
+  }
+  function routeElement(){ // last resort, for the basic shifter only
+    if(mediaSrc) return;
+    mediaSrc=ctx.createMediaElementSource(v); elemGain=ctx.createGain(); mediaSrc.connect(elemGain); elemGain.connect(gain);
   }
 
   function buildBasic(){
@@ -934,7 +940,7 @@ body.sheet-open{overflow:hidden}
     return {bus,oscs,mods};
   }
   function applyBasic(){
-    if(!basic) basic=buildBasic();
+    routeElement(); if(!basic) basic=buildBasic();
     const t=ctx.currentTime, r=Math.pow(2,semis/12), f=Math.abs(1-r)/WIN, sign=r>1?-1:1;
     basic.oscs.forEach(o=>o.frequency.setValueAtTime(f,t));
     basic.mods.forEach(m=>m.gain.setValueAtTime(sign*WIN/2,t));
@@ -957,68 +963,101 @@ body.sheet-open{overflow:hidden}
     })().catch(e=>{ hqPromise=null; throw e; });
     return hqPromise;
   }
-  async function loadHQBuffer(){
-    if(hqBufferFor===currentBlob) return;
-    const data=await currentBlob.arrayBuffer();
+  let hqLoad=null; // {blob,p}: one decode per clip, however often it's asked for
+  function loadHQBuffer(){
+    if(hqBufferFor===currentBlob) return Promise.resolve();
+    if(hqLoad&&hqLoad.blob===currentBlob) return hqLoad.p;
+    const blob=currentBlob; hqLoad={blob,p:decodeInto(blob).finally(()=>{ if(hqLoad&&hqLoad.blob===blob) hqLoad=null; })};
+    return hqLoad.p;
+  }
+  async function decodeInto(blob){
+    const data=await blob.arrayBuffer();
     const buf=await new Promise((res,rej)=>ctx.decodeAudioData(data,res,rej));
     const l=buf.getChannelData(0), r=buf.numberOfChannels>1?buf.getChannelData(1):l;
+    if(blob!==currentBlob) return;
     await hq.dropBuffers();
     await hq.addBuffers([l.slice(),r.slice()]);
-    hqBufferFor=currentBlob;
+    hqBufferFor=blob;
   }
 
   function setMode(m){
-    mode=m; if(!ctx) return;
+    mode=m; v.muted=(m==='hq'); if(!ctx) return;
     const t=ctx.currentTime;
-    elemGain.gain.setTargetAtTime(m==='off'?1:0,t,0.015);
+    if(elemGain) elemGain.gain.setTargetAtTime(m==='off'?1:0,t,0.015);
     if(basic) basic.bus.gain.setTargetAtTime(m==='basic'?1:0,t,0.015);
-    if(hq&&m!=='hq'){ hq.stop(); hqSeg=null; v.playbackRate=userRate(); }
+    if(m!=='hq') hqSilence();
   }
   const loopOn=()=>looping&&A!=null&&B!=null&&B>A;
-  function hqSync(){
-    if(mode!=='hq'||!hq||!ctx) return;
-    const now=ctx.currentTime, r=userRate();
-    const st=semis+($('pitchBtn').classList.contains('on')?0:12*Math.log2(r));
-    const lp=loopOn()?{loopStart:A,loopEnd:B}:{loopStart:0,loopEnd:0};
-    lastSync=now;
-    if(v.paused||v.readyState<3){ hq.schedule(Object.assign({active:false,output:now,semitones:st},lp)); hqSeg=null; return; }
-    const out=now+hqLatency;
-    let inp=v.currentTime+hqLatency*r;
-    if(loopOn()&&inp>=B) inp=A+((inp-A)%(B-A));
-    hqSeg={out,inp,r};
-    hq.schedule(Object.assign({active:true,output:out,input:inp,rate:r,semitones:st},lp));
-  }
-  /* Audio is the master clock while shifted: the video follows it with tiny speed nudges,
-     so the audio is never interrupted to re-sync. */
-  let internalSeek=false;
   const userRate=()=>(+rate.value)/100;
-  function hqDriftCheck(){
-    if(mode!=='hq'||!hqSeg||v.paused||v.seeking||dragging||!ctx) return;
-    if(ctx.currentTime-lastSync<0.6) return;
-    const dev=(ctx.outputLatency||ctx.baseLatency||0);
-    const now=ctx.currentTime-dev; if(now<hqSeg.out) return;
-    let pos=hqSeg.inp+(now-hqSeg.out)*hqSeg.r;
-    if(loopOn()&&pos>=B) pos=A+((pos-A)%(B-A));
-    const diff=pos-v.currentTime;
-    if(Math.abs(diff)>0.25){ internalSeek=true; v.currentTime=pos; v.playbackRate=hqSeg.r; return; }
-    const nudge=Math.abs(diff)<0.015?0:Math.max(-0.06,Math.min(0.06,diff*0.8));
-    const target=hqSeg.r*(1+nudge);
-    if(Math.abs(v.playbackRate-target)>0.002) v.playbackRate=target;
+  const devLatency=()=>ctx.outputLatency||ctx.baseLatency||0;
+
+  /* Engine sync. The picture is the master: it always runs at your speed and is never nudged.
+     Audio starts from where the picture is once it's really moving, then small errors are absorbed by
+     running the audio a hair faster or slower (pitch stays put). */
+  let internalSeek=false, seekT0=0, seekEst=0.08, moveT=null, moveN=0, hqErr=null, hqNext=0, hqAnchors=0;
+  function hqSilence(){
+    moveT=null; moveN=0; hqErr=null; hqAnchors=0;
+    if(hq&&ctx&&hqSeg) hq.schedule({active:false,output:ctx.currentTime});
+    hqSeg=null;
+  }
+  function hqPlay(out,inp,r){
+    const L=B-A, on=loopOn(); if(on&&inp>=B) inp=A+((inp-A)%L);
+    hqSeg={out,inp,r};
+    hq.schedule({active:true,output:out,input:Math.max(0,inp),rate:r,loopStart:on?A:0,loopEnd:on?B:0,
+      semitones:semis+($('pitchBtn').classList.contains('on')?0:12*Math.log2(userRate()))});
+  }
+  function hqPos(t){ // where the engine's sound is at audio-clock time t
+    let p=hqSeg.inp+(t-hqSeg.out)*hqSeg.r; if(loopOn()&&p>=B) p=A+((p-A)%(B-A)); return p;
+  }
+  function hqAnchor(){ // start (or restart) the sound at the picture's position
+    const lead=hqLatency+0.03, r=userRate();
+    hqPlay(ctx.currentTime+lead, v.currentTime+(lead+devLatency())*r, r);
+    hqErr=null; hqNext=ctx.currentTime+lead+devLatency()+0.12; hqAnchors++;
+  }
+  function hqSync(){ // speed, key or loop changed: carry on from the same spot with the new settings
+    if(mode!=='hq'||!hq||!ctx) return;
+    if(v.paused||!hqSeg){ hqSilence(); return; }
+    const out=ctx.currentTime+hqLatency+0.02;
+    hqPlay(out, hqPos(out), userRate()); hqErr=null; hqNext=out+0.15;
+  }
+  function hqTick(){
+    if(mode!=='hq'||!hq||!ctx||v.paused||v.seeking||dragging||v.readyState<3) { moveT=null; moveN=0; return; }
+    const t=v.currentTime;
+    if(!hqSeg){ // wait for two real steps forward: iPhones report "playing" before the picture moves
+      if(moveT!=null&&t>moveT) moveN++; moveT=t;
+      if(moveN>=2) hqAnchor();
+      return;
+    }
+    const now=ctx.currentTime; if(now<hqNext) return;
+    let d=t-hqPos(now-devLatency()); // + means the picture is ahead
+    if(loopOn()){ const L=B-A; d=((d+L/2)%L+L)%L-L/2; }
+    hqErr=hqErr==null?d:hqErr*0.6+d*0.4;
+    if(Math.abs(hqErr)>0.25||(hqAnchors<3&&Math.abs(hqErr)>0.045)){ hqAnchor(); return; }
+    const r=userRate()*(1+(Math.abs(hqErr)<0.012?0:Math.max(-0.05,Math.min(0.05,hqErr*0.8))));
+    if(Math.abs(r-hqSeg.r)>0.003){ const out=now+hqLatency+0.02; hqPlay(out,hqPos(out),r); }
+    hqNext=now+0.2;
+  }
+  function loopBack(){ // the engine loops without a gap; aim the picture at where the sound will be when the seek lands
+    if(mode!=='hq'||!hqSeg){ v.currentTime=A; return; }
+    internalSeek=true; seekT0=performance.now();
+    v.currentTime=A+Math.min(seekEst*userRate(),(B-A)/4);
   }
 
   async function applyKey(){
-    if(!ctx) return;
+    if(!needEngine()){ ++keyToken; keyBusy=false; if(mode!=='off') setMode('off'); paintKey(); return; }
+    if(!ctx) return; // set up on the next tap of play
     const token=++keyToken;
-    if(semis===0){ keyBusy=false; setMode('off'); paintKey(); return; }
+    if(mode==='hq'&&hqBufferFor===currentBlob){ keyBusy=false; hqSync(); paintKey(); return; }
     if(currentBlob&&!hqFailed){
       try{
         if(hqBufferFor!==currentBlob){ keyBusy=true; paintKey(); }
         await initHQ(); await loadHQBuffer();
         if(token!==keyToken) return;
-        keyBusy=false; setMode('hq'); hqSync(); paintKey(); return;
-      }catch(e){ hqFailed=true; keyBusy=false; if(token!==keyToken) return; }
+        keyBusy=false; setMode('hq'); paintKey(); return;
+      }catch(e){ if(token!==keyToken) return; hqFailed=true; keyBusy=false; }
     }
-    setMode('basic'); applyBasic(); paintKey();
+    if(semis===0){ setMode('off'); paintKey(); return; } // only a volume change: not worth the basic shifter
+    applyBasic(); setMode('basic'); v.volume=1; paintKey();
   }
 
   function paintKey(){
@@ -1028,27 +1067,25 @@ body.sheet-open{overflow:hidden}
   }
   function setSemis(n,silent){
     semis=Math.max(-12,Math.min(12,n)); paintKey();
-    if(!silent){ ensureAudio(); saveSoon(); }
+    if(!silent){ if(needEngine()) ensureAudio(); saveSoon(); }
     applyKey();
   }
   const keyLabel=n=>n?(n>0?'+':'')+n+' st':'';
   $('keyUp').onclick=()=>setSemis(semis+1);
   $('keyDown').onclick=()=>setSemis(semis-1);
   $('keyReset').onclick=()=>setSemis(0);
-  /* Shifted audio starts only once the video is really playing ('playing', not 'play': iOS takes a moment to start),
-     pauses whenever the video stalls, and the video's speed is reset on every resume so no old nudge lingers. */
-  v.addEventListener('pause',hqSync);
-  v.addEventListener('playing',()=>{ if(mode==='hq'){ v.playbackRate=userRate(); lastSync=0; } hqSync(); });
-  v.addEventListener('waiting',()=>{ if(mode==='hq'&&hq&&ctx&&!internalSeek){ hq.schedule({active:false,output:ctx.currentTime}); hqSeg=null; } });
-  v.addEventListener('seeking',()=>{
-    if(internalSeek||mode!=='hq'||!hq||!ctx) return;
-    hq.schedule({active:false,output:ctx.currentTime}); hqSeg=null;
-  });
-  v.addEventListener('seeked',()=>{ if(internalSeek){ internalSeek=false; return; } if(!v.seeking) hqSync(); });
+  // the engine goes quiet whenever the picture stops; hqTick() brings it back once the picture is moving again
+  v.addEventListener('pause',hqSilence);
+  v.addEventListener('waiting',()=>{ if(!internalSeek&&!v.seeking) hqSilence(); });
+  v.addEventListener('seeking',()=>{ if(!internalSeek) hqSilence(); });
+  v.addEventListener('seeked',()=>{ if(!internalSeek) return; internalSeek=false;
+    seekEst=Math.min(0.3,seekEst*0.6+(performance.now()-seekT0)/1000*0.4); hqErr=null; if(ctx) hqNext=ctx.currentTime+0.12; });
+  let volTimer=null;
   function setVol(p){
     volPct=p; $('vol').value=p; $('volOut').textContent=p+'%';
-    if(gain) gain.gain.value=p/100; else v.volume=Math.min(1,p/100);
+    v.volume=mode==='basic'?1:Math.min(1,p/100); if(gain) gain.gain.value=p/100;
     store('woodshed-vol',p);
+    clearTimeout(volTimer); volTimer=setTimeout(()=>{ if(needEngine()!==(mode!=='off')) applyKey(); },250);
   }
 
   /* ---------- Speed & pitch ---------- */
@@ -1075,8 +1112,8 @@ body.sheet-open{overflow:hidden}
 
   function tick(){
     if(v.duration){
-      if(looping && A!=null && B!=null && !v.paused && v.currentTime>=B){ internalSeek=(mode==='hq'); v.currentTime=A; }
-      hqDriftCheck();
+      if(looping && A!=null && B!=null && !v.paused && !v.seeking && v.currentTime>=B) loopBack();
+      hqTick();
       if(!dragging) seek.value=Math.round(v.currentTime/v.duration*10000);
       $('cur').textContent=fmt(v.currentTime);
       anTick(); trTick();
@@ -1095,11 +1132,12 @@ body.sheet-open{overflow:hidden}
   }
   v.addEventListener('seeked',()=>{
     if(pendingSeek!=null){ const t=pendingSeek; pendingSeek=null; v.currentTime=t; return; }
-    if(!dragging&&wasPlaying){ wasPlaying=false; v.play(); }
+    if(!dragging&&wasPlaying){ wasPlaying=false; go(); }
   });
+  const go=()=>{ const q=v.play(); if(q) q.catch(()=>{}); };
   function scrubStart(){
     if(dragging) return;
-    dragging=true; wasPlaying=!v.paused; if(wasPlaying) v.pause();
+    dragging=true; wasPlaying=wasPlaying||!v.paused; if(!v.paused) v.pause();
   }
   function scrubEnd(){
     if(!dragging) return;
@@ -1107,7 +1145,7 @@ body.sheet-open{overflow:hidden}
     releaseTimer=setTimeout(()=>{
       dragging=false;
       if(v.duration) seekTo(seek.value/10000*v.duration);
-      if(!v.seeking&&pendingSeek==null&&wasPlaying){ wasPlaying=false; v.play(); }
+      if(!v.seeking&&pendingSeek==null&&wasPlaying){ wasPlaying=false; go(); }
     },0);
   }
   seek.addEventListener('pointerdown',scrubStart);
@@ -1118,8 +1156,9 @@ body.sheet-open{overflow:hidden}
   seek.addEventListener('touchend',scrubEnd);
 
   $('play').onclick=()=>{
-    if(!v.src) return; ensureAudio();
-    if(v.paused){ if(looping&&A!=null&&B!=null&&(v.currentTime<A||v.currentTime>=B)){ v.currentTime=A; trFromA(); } if(ctx&&mode!=='hq'&&!v.seeking&&v.currentTime>0) v.currentTime=v.currentTime; v.play(); }
+    if(!v.src) return; wasPlaying=false;
+    if(needEngine()){ ensureAudio(); if(mode==='off'&&!keyBusy) applyKey(); }
+    if(v.paused){ if(looping&&A!=null&&B!=null&&(v.currentTime<A||v.currentTime>=B)){ v.currentTime=A; trFromA(); } go(); }
     else v.pause();
   };
   const jump=d=>()=>{ seekTo(v.currentTime+d); };
@@ -1127,7 +1166,7 @@ body.sheet-open{overflow:hidden}
   $('slower').onclick=()=>{ setRate(+rate.value-5); trReset(); };
   $('faster').onclick=()=>{ setRate(+rate.value+5); trReset(); };
   rate.oninput=()=>{ setRate(+rate.value); trReset(); };
-  $('vol').oninput=e=>{ ensureAudio(); setVol(+e.target.value); };
+  $('vol').oninput=e=>{ setVol(+e.target.value); if(needEngine()) ensureAudio(); };
 
   /* ---------- Loop speed trainer ----------
      Counts full passes of the A/B loop and raises the speed. Settings are saved with the clip.
