@@ -746,6 +746,7 @@ body.sheet-open{overflow:hidden}
       <input type="range" id="vol" min="0" max="200" step="5" value="100" aria-label="Volume">
       <span id="volOut">100%</span>
     </div>
+    <p class="hint" id="syncNote" hidden><span id="syncWhy"></span> <button class="an-link" id="syncFix"></button></p>
 
     <div class="extras">
       <button id="mirror">Mirror</button>
@@ -1062,7 +1063,7 @@ body.sheet-open{overflow:hidden}
 
   function paintKey(){
     const b=$('keyOut'); b.textContent=semis>0?'+'+semis:String(semis); b.classList.toggle('shifted',semis!==0);
-    anPaint();
+    anPaint(); paintSync();
     $('keyUnit').textContent=keyBusy?'Preparing…':semis===0?'Original key':(Math.abs(semis)===1?'semitone':'semitones')+(mode==='basic'?' (basic)':'');
   }
   function setSemis(n,silent){
@@ -1081,10 +1082,15 @@ body.sheet-open{overflow:hidden}
   v.addEventListener('seeked',()=>{ if(!internalSeek) return; internalSeek=false;
     seekEst=Math.min(0.3,seekEst*0.6+(performance.now()-seekT0)/1000*0.4); hqErr=null; if(ctx) hqNext=ctx.currentTime+0.12; });
   let volTimer=null;
+  function paintSync(){ // the video's own sound is the tightest; say so when it isn't being used
+    const on=needEngine(); $('syncNote').hidden=!on; if(!on) return; const key=semis!==0;
+    $('syncWhy').textContent=key?'With the key changed, sound plays separately from the video.':'At this volume, sound plays separately from the video.';
+    $('syncFix').textContent=key?'Use original key':'Set to 100% for the tightest sync'; $('syncFix').onclick=()=>key?setSemis(0):setVol(100);
+  }
   function setVol(p){
     volPct=p; $('vol').value=p; $('volOut').textContent=p+'%';
     v.volume=mode==='basic'?1:Math.min(1,p/100); if(gain) gain.gain.value=p/100;
-    store('woodshed-vol',p);
+    store('woodshed-vol',p); paintSync();
     clearTimeout(volTimer); volTimer=setTimeout(()=>{ if(needEngine()!==(mode!=='off')) applyKey(); },250);
   }
 
@@ -1502,7 +1508,12 @@ body.sheet-open{overflow:hidden}
   renderLibrary();
 
   if('serviceWorker' in navigator){
-    window.addEventListener('load',()=>{ navigator.serviceWorker.register('sw.js').catch(()=>{}); });
+    window.addEventListener('load',()=>{ navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{
+      document.addEventListener('visibilitychange',()=>{ if(!document.hidden) r.update().catch(()=>{}); });
+    }).catch(()=>{}); });
+    // a new version just took over: reload into it, unless something is in use
+    const had=!!navigator.serviceWorker.controller; let done=false;
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{ if(!had||done||current||curView==='notes'||(window.WoodshedTools&&window.WoodshedTools.busy())) return; done=true; location.reload(); });
   }
 })();
 </script>
@@ -2432,6 +2443,7 @@ renderW();paintBar();refreshClips().then(()=>{if(!editing)renderW()});
 <script>
 /* ---------- Settings ---------- */
 (function(){
+const APP_VERSION=30; // keep in step with VERSION in sw.js
 const $=id=>document.getElementById(id);
 const THEMES=[['auto','Match phone'],['light','Light'],['dark','Dark']];
 function getTheme(){try{return localStorage.getItem('woodshed-theme')||'auto'}catch(e){return 'auto'}}
@@ -2456,7 +2468,7 @@ async function drawStore(){
   const clips=await allClips();let txt=`${clips.length} clip${clips.length===1?'':'s'} saved.`;
   try{if(navigator.storage&&navigator.storage.estimate){const e=await navigator.storage.estimate();txt+=` Using about ${Math.max(1,Math.round((e.usage||0)/1048576))} MB on this device.`}}catch(e){}
   $('st-store').textContent=txt;
-  try{const ks=await caches.keys();const v=ks.map(k=>(k.match(/^woodshed-v(\d+)$/)||[])[1]).filter(Boolean).sort((a,b)=>b-a)[0];if(v)$('st-ver').textContent='Version '+v}catch(e){}
+  $('st-ver').textContent='Version '+APP_VERSION;
 }
 $('st-export').onclick=async()=>{
   const ls={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(OK_KEY(k))ls[k]=localStorage.getItem(k)}}catch(e){}

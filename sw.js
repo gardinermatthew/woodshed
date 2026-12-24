@@ -1,11 +1,11 @@
 // Bump VERSION whenever you change index.html so phones pick up the update.
-const VERSION = 'woodshed-v29';
+const VERSION = 'woodshed-v30';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/w-apple-touch-icon.png', './icons/w-icon-192.png', './icons/w-icon-512.png', './lib/SignalsmithStretch.js'].concat(
   // Ear training guitar samples
   ['A2', 'A3', 'A4', 'As2', 'As3', 'As4', 'B2', 'B3', 'B4', 'C3', 'C4', 'C5', 'Cs3', 'Cs4', 'Cs5', 'D2', 'D3', 'D4', 'D5', 'Ds2', 'Ds3', 'Ds4', 'E2', 'E3', 'E4', 'F2', 'F3', 'F4', 'Fs2', 'Fs3', 'Fs4', 'G2', 'G3', 'G4', 'Gs2', 'Gs3', 'Gs4'].map(n => './samples/' + n + '.mp3'));
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -33,9 +33,11 @@ self.addEventListener('fetch', e => {
   }
 
   // App files: network first (so updates arrive), cache as fallback offline.
+  // 'no-cache' asks the server every time; otherwise GitHub Pages' 10-minute browser cache can hand back an old page.
   if (url.origin === location.origin) {
     e.respondWith(
-      fetch(req).then(res => {
+      fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => {
+        if (!res.ok) return res;
         const copy = res.clone();
         caches.open(VERSION).then(c => c.put(req, copy));
         return res;
