@@ -19,7 +19,7 @@ Your guitar training app, in four tabs:
 Open the link in **Safari** → Share → **Add to Home Screen**. It opens full screen with its own icon.
 
 ## Updating
-Edit `index.html`, then change `VERSION` in `sw.js` (e.g. `woodshed-v31`) and `APP_VERSION` in `index.html` to the same number so phones fetch the new version. Close and reopen the app to pick it up.
+Edit `index.html`, then change `VERSION` in `sw.js` (e.g. `woodshed-v33`) and `APP_VERSION` in `index.html` to the same number so phones fetch the new version. Close and reopen the app to pick it up.
 
 ## Notes
 - Clips saved in the browser version and the home-screen version are separate. Use Settings › Export backup / Import backup to move loops, notes and progress between them (videos need to be chosen again).
